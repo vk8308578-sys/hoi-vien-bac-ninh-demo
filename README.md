@@ -5,7 +5,7 @@ Bản demo giao diện ứng dụng **Quản lý hội viên và kết nối doa
 > ⚠️ Toàn bộ doanh nghiệp, con người và số liệu trong bản demo là **dữ liệu giả minh họa**. Đây không phải trang chính thức của Hội, không dùng logo thật của Hội.
 
 ## Xem thử
-Mở `index.html` bằng trình duyệt, hoặc xem bản đã đấu nối tên miền miễn phí qua GitHub Pages (liên kết do An Bình cung cấp khi gửi khách).
+Xem trực tiếp tại https://vk8308578-sys.github.io/hoi-vien-bac-ninh-demo/ hoặc mở `index.html` bằng trình duyệt.
 
 ## Demo gồm những gì
 - **Vai trò Hội viên** (điện thoại là chính): trang chủ, danh bạ tìm kiếm bỏ dấu + lọc ngành/chi hội/nhu cầu, hồ sơ doanh nghiệp, thẻ hội viên QR, sự kiện đăng ký/điểm danh, giao thương đăng nhu cầu, hội phí, thông báo.
@@ -19,4 +19,4 @@ Xem thư mục `docs/`: biên bản họp phòng ban, kế hoạch chi tiết 14
 Giai đoạn 1 của bản thật ưu tiên: hồ sơ hội viên, tài khoản, phân quyền, tìm kiếm, chi hội — trên nền web dùng tốt cả điện thoại và máy tính, một cơ sở dữ liệu chung.
 
 ## Kỹ thuật bản demo
-HTML/CSS/JavaScript thuần, không cần máy chủ. Triển khai tự động lên GitHub Pages bằng GitHub Actions (`.github/workflows/pages.yml`) mỗi khi cập nhật nhánh `main`.
+HTML/CSS/JavaScript thuần, không cần máy chủ. Đang triển khai trên GitHub Pages từ nhánh `main`, thư mục gốc: https://vk8308578-sys.github.io/hoi-vien-bac-ninh-demo/
