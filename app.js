@@ -26,10 +26,56 @@ const NOTICES = [
  {t:"Cập nhật hồ sơ doanh nghiệp",d:"Đề nghị hội viên rà soát đầu mối liên hệ và ngành nghề trên ứng dụng.",when:"10/12/2026"}
 ];
 let members = load();
-let role = "hoivien"; // hoivien | vanphong | ketoan | chihhoi
 let view = "home";
 let filter = {q:"", industry:"Tất cả", chapter:"Tất cả", need:"Tất cả"};
 let joinedEvents = new Set();
+
+/* ===== Cơ chế cấp quyền: vai trò + quyền cụ thể + phạm vi dữ liệu ===== */
+const ROLES = {
+  chutich:{label:"Chủ tịch / Ban lãnh đạo Hội",desc:"Xem toàn Hội, duyệt kết nạp, cấp quyền",scope:"Toàn Hội"},
+  vanphong:{label:"Văn phòng Hội",desc:"Quản lý hồ sơ, sự kiện, thông báo",scope:"Toàn Hội"},
+  ketoan:{label:"Kế toán",desc:"Hội phí, quỹ, phiếu thu — không sửa hồ sơ",scope:"Toàn Hội"},
+  chihhoi:{label:"Lãnh đạo chi hội",desc:"Chỉ phạm vi chi hội được giao",scope:"Chi hội Từ Sơn"},
+  hoivien:{label:"Hội viên",desc:"Hồ sơ doanh nghiệp của mình + danh bạ",scope:"Doanh nghiệp của mình"},
+  quantri:{label:"Quản trị hệ thống",desc:"Tài khoản, phân quyền, nhật ký",scope:"Toàn hệ thống"}
+};
+const PERMS = [
+ ["dashboard.view","Xem bảng điều khiển"],["members.view","Xem danh sách hội viên"],
+ ["members.edit","Thêm / sửa hồ sơ hội viên"],["members.export","Xuất dữ liệu hội viên"],
+ ["approvals.decide","Duyệt kết nạp"],["chapters.view","Xem chi hội"],
+ ["dues.view","Xem hội phí & quỹ"],["dues.collect","Lập phiếu thu"],
+ ["events.view","Xem / đăng ký sự kiện"],["events.manage","Quản lý sự kiện"],
+ ["trade.view","Xem giao thương"],["trade.post","Đăng nhu cầu / kết nối"],
+ ["notices.view","Xem thông báo"],["notices.send","Gửi thông báo"],
+ ["directory.view","Xem danh bạ"],["qr.view","Thẻ QR của mình"],
+ ["profile.view","Hồ sơ doanh nghiệp của mình"],["accounts.manage","Quản lý tài khoản"],
+ ["permissions.manage","Cấp / sửa quyền"],["audit.view","Xem nhật ký hệ thống"]
+];
+const DEFAULT_MATRIX = {
+  chutich:["dashboard.view","members.view","members.export","approvals.decide","chapters.view","dues.view","events.view","events.manage","trade.view","notices.view","notices.send","directory.view","accounts.manage","permissions.manage","audit.view"],
+  vanphong:["dashboard.view","members.view","members.edit","members.export","approvals.decide","chapters.view","dues.view","events.view","events.manage","trade.view","notices.view","notices.send","directory.view","audit.view"],
+  ketoan:["dashboard.view","members.view","chapters.view","dues.view","dues.collect","events.view","notices.view","directory.view"],
+  chihhoi:["dashboard.view","members.view","chapters.view","dues.view","events.view","trade.view","notices.view","directory.view"],
+  hoivien:["directory.view","qr.view","profile.view","events.view","trade.view","trade.post","dues.view","notices.view"],
+  quantri:PERMS.map(x=>x[0])
+};
+let matrix = loadJSON("bn-demo-matrix", DEFAULT_MATRIX);
+let users = loadJSON("bn-demo-users", [
+ {id:"u1",name:"Ông Chủ tịch Hội (giả)",login:"chutich@demo",role:"chutich",scope:"Toàn Hội",active:true},
+ {id:"u2",name:"Chị Văn phòng Hội (giả)",login:"vanphong@demo",role:"vanphong",scope:"Toàn Hội",active:true},
+ {id:"u3",name:"Chị Kế toán Hội (giả)",login:"ketoan@demo",role:"ketoan",scope:"Toàn Hội",active:true},
+ {id:"u4",name:"Anh Lãnh đạo Chi hội Từ Sơn (giả)",login:"chihhoi.tuson@demo",role:"chihhoi",scope:"Chi hội Từ Sơn",active:true},
+ {id:"u5",name:"Anh Minh — Công ty CP Minh Phát (giả)",login:"minhphat@demo",role:"hoivien",scope:"BN-0001",active:true},
+ {id:"u6",name:"Quản trị hệ thống (giả)",login:"quantri@demo",role:"quantri",scope:"Toàn hệ thống",active:true}
+]);
+let auditLog = loadJSON("bn-demo-audit", []);
+let currentUser = null;
+function loadJSON(k,fallback){ try{ const v=localStorage.getItem(k); if(v) return JSON.parse(v); }catch(e){} return JSON.parse(JSON.stringify(fallback)); }
+function saveJSON(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+function can(perm){ return !!currentUser && (matrix[currentUser.role]||[]).includes(perm); }
+function audit(action){ if(!currentUser) return; auditLog.unshift({when:new Date().toLocaleString("vi-VN"),who:currentUser.name,role:ROLES[currentUser.role].label,action}); auditLog=auditLog.slice(0,60); saveJSON("bn-demo-audit",auditLog); }
+function loginAs(id){ const u=users.find(x=>x.id===id); if(!u) return; if(!u.active){ toast("Tài khoản đã bị khóa (demo)."); return; } currentUser=u; view = can("dashboard.view") ? "admin" : "home"; audit("Đăng nhập"); render(); toast("Xin chào "+u.name+" · "+ROLES[u.role].label); }
+function logout(){ audit("Đăng xuất"); currentUser=null; render(); }
 
 function load(){
   try{ const s = localStorage.getItem("bn-demo-members"); if(s) return JSON.parse(s); }catch(e){}
@@ -42,55 +88,82 @@ function initials(name){ const w=name.replace(/Công ty (CP|TNHH)/g,"").trim().s
 function duesTag(d){ return d==="Đã đóng" ? '<span class="tag">Đã đóng</span>' : d==="Sắp đến hạn" ? '<span class="tag warn">Sắp đến hạn</span>' : '<span class="tag bad">Còn nợ</span>'; }
 function statusTag(s){ return s==="Đang hoạt động" ? '<span class="tag">Đang hoạt động</span>' : '<span class="tag warn">'+esc(s)+'</span>'; }
 function toast(msg){ const t=document.getElementById("toast"); t.textContent=msg; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),2600); }
-function scoped(){ return role==="chihhoi" ? members.filter(m=>m.chapter==="Từ Sơn") : members; }
-function isAdmin(){ return role!=="hoivien"; }
+function scoped(){
+  if(!currentUser) return members;
+  if(currentUser.role==="chihhoi") return members.filter(m=>m.chapter==="Từ Sơn");
+  if(currentUser.role==="hoivien") return members.filter(m=>m.id===currentUser.scope);
+  return members;
+}
+function isAdmin(){ return can("dashboard.view"); }
 
-const NAV = [
- ["home","⌂","Trang chủ"],["directory","📒","Danh bạ"],["qr","▦","Thẻ QR"],["events","📅","Sự kiện"],
- ["trade","🤝","Giao thương"],["dues","🧾","Hội phí"],["notices","🔔","Thông báo"],["profile","🏢","Hồ sơ DN"]
+const NAV_GROUPS = [
+ ["Tổng quan",[["home","⌂","Trang chủ","profile.view"],["admin","▦","Bảng điều khiển","dashboard.view"]]],
+ ["Hội viên",[["directory","📒","Danh bạ","directory.view"],["members","🏢","Quản lý hội viên","members.view"],["chapters","🧭","Chi hội","chapters.view"],["approvals","✅","Duyệt kết nạp","approvals.decide"],["profile","🏢","Hồ sơ doanh nghiệp","profile.view"],["qr","▦","Thẻ QR","qr.view"]]],
+ ["Vận hành",[["dues","🧾","Hội phí & quỹ","dues.view"],["events","📅","Sự kiện","events.view"],["trade","🤝","Giao thương","trade.view"],["notices","🔔","Thông báo","notices.view"]]],
+ ["Hệ thống",[["accounts","👥","Tài khoản & phân quyền","accounts.manage"],["audit","📜","Nhật ký hệ thống","audit.view"]]]
 ];
-const ADMIN_NAV = [
- ["admin","▦","Bảng điều khiển"],["members","🏢","Quản lý hội viên"],["chapters","🧭","Chi hội"],
- ["approvals","✅","Duyệt kết nạp"],["dues","🧾","Hội phí & quỹ"],["events","📅","Sự kiện"],["notices","🔔","Thông báo"]
-];
+function visibleNav(){ return NAV_GROUPS.map(g=>[g[0],g[1].filter(n=>!n[3]||can(n[3]))]).filter(g=>g[1].length); }
 
 function render(){
-  const nav = isAdmin() ? ADMIN_NAV : NAV;
-  if(!nav.some(n=>n[0]===view)) view = nav[0][0];
-  const titles = {home:"Trang chủ hội viên",directory:"Danh bạ hội viên",qr:"Thẻ hội viên điện tử",events:"Sự kiện của Hội",trade:"Kết nối giao thương",dues: role==="ketoan"?"Hội phí, quỹ và thu chi":"Hội phí của doanh nghiệp",notices:"Tin tức và thông báo",profile:"Hồ sơ doanh nghiệp",admin: role==="chihhoi"?"Tổng quan Chi hội Từ Sơn":"Bảng điều khiển",members:"Quản lý hội viên",chapters:"Chi hội và cơ cấu tổ chức",approvals:"Duyệt kết nạp hội viên mới"};
+  if(!currentUser){
+    document.getElementById("app").innerHTML = `
+    <div class="login-wrap">
+      <div class="login-card">
+        <div class="org" style="text-align:center"><div class="mark" style="margin:0 auto 10px">BN</div>
+        <b style="font-size:20px">Hội Doanh nghiệp Bắc Ninh</b><br>
+        <span style="color:var(--mut);font-size:13px">Bản demo xem thử · dữ liệu giả · không phải trang chính thức</span></div>
+        <h2 style="margin:20px 0 4px">Đăng nhập theo vai trò</h2>
+        <p style="color:var(--mut);font-size:13.5px;margin:0 0 14px">Bản demo: bấm vào một tài khoản để vào xem quyền của vai trò đó. Bản thật đăng nhập bằng số điện thoại/email + mật khẩu hoặc mã OTP, quyền kiểm tra ở máy chủ.</p>
+        <div class="login-list">${users.map(u=>`
+          <button class="login-user" ${u.active?"":"disabled"} onclick="loginAs('${u.id}')">
+            <span class="avatar">${initials(u.name)}</span>
+            <span style="flex:1;text-align:left"><b>${esc(u.name)}</b><br><small>${ROLES[u.role].label} · Phạm vi: ${esc(u.scope)}${u.active?"":" · Đã khóa"}</small></span>
+            <span>→</span>
+          </button>`).join("")}
+        </div>
+        <p style="color:var(--mut);font-size:12.5px;margin-top:14px">Một ứng dụng duy nhất cho mọi vai trò: menu, nút bấm và dữ liệu tự thay đổi theo quyền được cấp.</p>
+      </div>
+    </div>`;
+    return;
+  }
+  const groups = visibleNav();
+  const flat = groups.flatMap(g=>g[1]);
+  if(!flat.some(n=>n[0]===view)) view = flat[0][0];
+  const titles = {home:"Trang chủ hội viên",directory:"Danh bạ hội viên",qr:"Thẻ hội viên điện tử",events:"Sự kiện của Hội",trade:"Kết nối giao thương",dues: currentUser.role==="hoivien"?"Hội phí của doanh nghiệp":"Hội phí, quỹ và thu chi",notices:"Tin tức và thông báo",profile:"Hồ sơ doanh nghiệp",admin: currentUser.role==="chihhoi"?"Tổng quan Chi hội Từ Sơn":"Bảng điều khiển",members:"Quản lý hội viên",chapters:"Chi hội và cơ cấu tổ chức",approvals:"Duyệt kết nạp hội viên mới",accounts:"Tài khoản & phân quyền",audit:"Nhật ký hệ thống"};
   document.getElementById("app").innerHTML = `
   <div class="layout">
     <aside class="side">
       <div class="org"><div class="mark">BN</div><b>Hội Doanh nghiệp<br>Bắc Ninh</b><span>Bản demo xem thử · dữ liệu giả</span></div>
-      <nav>${nav.map(n=>`<a href="#" class="${view===n[0]?"on":""}" onclick="go('${n[0]}');return false">${n[1]} ${n[2]}</a>`).join("")}</nav>
+      <nav>${groups.map(g=>`<div class="nav-group">${g[0]}</div>`+g[1].map(n=>`<a href="#" class="${view===n[0]?"on":""}" onclick="go('${n[0]}');return false">${n[1]} ${n[2]}</a>`).join("")).join("")}</nav>
+      <div class="user-card">
+        <span class="avatar">${initials(currentUser.name)}</span>
+        <span style="flex:1;min-width:0"><b>${esc(currentUser.name)}</b><br><small>${ROLES[currentUser.role].label}<br>Phạm vi: ${esc(currentUser.scope)}</small></span>
+      </div>
+      <button class="btn ghost" style="width:100%" onclick="logout()">Đăng xuất / đổi tài khoản</button>
     </aside>
     <main class="main">
       <div class="topbar">
-        <div><h1>${titles[view]||""}</h1><div class="date">Thứ Sáu, 18/12/2026 · Dữ liệu giả minh họa</div></div>
-        <label class="rolebox">👤 Xem với vai trò
-          <select onchange="setRole(this.value)">
-            <option value="hoivien" ${role==="hoivien"?"selected":""}>Hội viên</option>
-            <option value="vanphong" ${role==="vanphong"?"selected":""}>Văn phòng Hội</option>
-            <option value="ketoan" ${role==="ketoan"?"selected":""}>Kế toán</option>
-            <option value="chihhoi" ${role==="chihhoi"?"selected":""}>Lãnh đạo chi hội</option>
-          </select>
-        </label>
+        <div><h1>${titles[view]||""}</h1><div class="date">${ROLES[currentUser.role].label} · Phạm vi dữ liệu: ${esc(currentUser.scope)} · Dữ liệu giả minh họa</div></div>
+        <span class="tag blue">${esc(currentUser.login)}</span>
       </div>
       ${VIEWS[view]()}
     </main>
   </div>
-  <nav class="bottomnav">${(isAdmin()?ADMIN_NAV.slice(0,5):[NAV[0],NAV[1],NAV[2],NAV[3],NAV[7]]).map(n=>`<a href="#" class="${view===n[0]?"on":""} ${n[0]==="qr"?"qr":""}" onclick="go('${n[0]}');return false"><span class="ic">${n[1]}</span>${n[2]}</a>`).join("")}</nav>`;
+  <nav class="bottomnav">${flat.slice(0,5).map(n=>`<a href="#" class="${view===n[0]?"on":""} ${n[0]==="qr"?"qr":""}" onclick="go('${n[0]}');return false"><span class="ic">${n[1]}</span>${n[2]}</a>`).join("")}</nav>`;
   if(view==="qr") drawQR();
 }
-function go(v){ view=v; render(); window.scrollTo(0,0); }
-function setRole(r){ role=r; view = r==="hoivien" ? "home" : "admin"; render(); toast("Đang xem với vai trò: "+({hoivien:"Hội viên",vanphong:"Văn phòng Hội",ketoan:"Kế toán",chihhoi:"Lãnh đạo Chi hội Từ Sơn"})[r]); }
+function go(v){
+  const item = NAV_GROUPS.flatMap(g=>g[1]).find(n=>n[0]===v);
+  if(item && item[3] && !can(item[3])){ toast("Tài khoản của anh/chị chưa được cấp quyền vào mục này (demo)."); return; }
+  view=v; render(); window.scrollTo(0,0);
+}
 
 const VIEWS = {
 home(){
   const me = members[0];
   return `
   <section class="hero">
-    <div class="hello">Xin chào, anh Minh 👋</div>
+    <div class="hello">Xin chào, ${esc(currentUser.name)} 👋</div>
     <p>${esc(me.name)} <span class="tag fake">DỮ LIỆU GIẢ</span> · Chi hội ${esc(me.chapter)} · Mã hội viên ${esc(me.id)}</p>
     <div class="searchbar"><input id="hq" placeholder="Tìm doanh nghiệp, ngành nghề, sản phẩm…" onkeydown="if(event.key==='Enter')homeSearch()"><button onclick="homeSearch()">Tìm</button></div>
   </section>
@@ -150,18 +223,18 @@ events(){
 trade(){
   return `
   <div class="card"><h3>Đăng nhu cầu hợp tác</h3><p>Doanh nghiệp đăng nhu cầu mua, bán, tìm nhà cung cấp, đại lý hoặc đối tác. Ban quản trị theo dõi được kết quả kết nối.</p>
-  <button class="btn" onclick="openNeedForm()">+ Đăng nhu cầu mới</button></div>
+  ${can("trade.post")?`<button class="btn" onclick="openNeedForm()">+ Đăng nhu cầu mới</button>`:`<p><span class="tag warn">Vai trò quản trị chỉ theo dõi giao thương, hội viên mới đăng nhu cầu</span></p>`}</div>
   ${members.filter(m=>m.need).map(m=>`
   <div class="card" style="display:flex;gap:13px;align-items:flex-start">
     <div class="logo ${m.color}">${initials(m.name)}</div>
     <div style="flex:1"><h3 style="margin-bottom:4px">${esc(m.name)} <span class="tag fake">GIẢ</span></h3>
     <p>${esc(m.product)} · Chi hội ${esc(m.chapter)}</p>
     <p style="margin-top:7px"><span class="tag blue">${esc(m.need)}</span></p></div>
-    <button class="btn navy" style="margin-top:0" onclick="toast('Demo: đã gửi lời mời kết nối tới ${esc(m.name)}')">Kết nối</button>
+    ${can("trade.post")?`<button class="btn navy" style="margin-top:0" onclick="toast('Demo: đã gửi lời mời kết nối tới ${esc(m.name)}')">Kết nối</button>`:""}
   </div>`).join("")}`;
 },
 dues(){
-  if(role==="hoivien"){
+  if(currentUser.role==="hoivien"){
     return `<div class="card"><span class="tag warn">Hội phí 2027 · dữ liệu giả</span>
     <h3 style="margin-top:9px">Khoản hội phí sắp đến hạn</h3>
     <div class="tablewrap"><table>
@@ -183,13 +256,13 @@ dues(){
   <div class="card"><h3>Theo dõi hội phí theo doanh nghiệp</h3><div class="tablewrap"><table>
   <tr><th>Doanh nghiệp</th><th>Chi hội</th><th>Phải thu (giả)</th><th>Trạng thái</th><th></th></tr>
   ${list.map(m=>`<tr><td><b>${esc(m.name)}</b><br><span style="color:var(--mut)">${esc(m.id)}</span></td><td>${esc(m.chapter)}</td><td>5.000.000 đ</td><td>${duesTag(m.dues)}</td>
-  <td>${role==="ketoan"&&m.dues!=="Đã đóng"?`<button class="chip" onclick="markPaid('${m.id}')">Lập phiếu thu</button>`:""}</td></tr>`).join("")}
+  <td>${can("dues.collect")&&m.dues!=="Đã đóng"?`<button class="chip" onclick="markPaid('${m.id}')">Lập phiếu thu</button>`:""}</td></tr>`).join("")}
   </table></div>
   <p style="margin-top:10px">Người lập khoản chi không tự duyệt được; mọi điều chỉnh đều ghi nhật ký (theo đề cương).</p></div>`;
 },
 notices(){
   return NOTICES.map(n=>`<div class="card"><span class="tag blue">Thông báo · ${n.when}</span><h3 style="margin-top:9px">${n.t}</h3><p>${n.d}</p></div>`).join("")
-    + (isAdmin()?`<div class="card"><h3>Gửi thông báo mới</h3><p>Phân phối đến toàn Hội, từng chi hội hoặc nhóm hội viên theo tiêu chí.</p><button class="btn" onclick="toast('Demo: soạn và gửi thông báo sẽ hoạt động ở bản thật')">+ Soạn thông báo</button></div>`:"");
+    + (can("notices.send")?`<div class="card"><h3>Gửi thông báo mới</h3><p>Phân phối đến toàn Hội, từng chi hội hoặc nhóm hội viên theo tiêu chí.</p><button class="btn" onclick="toast('Demo: soạn và gửi thông báo sẽ hoạt động ở bản thật')">+ Soạn thông báo</button></div>`:"");
 },
 profile(){
   const me = members[0];
@@ -202,12 +275,12 @@ profile(){
 },
 admin(){
   const list = scoped();
-  const byChapter = CHAPTERS.map(c=>({c,n:list.filter(m=>m.chapter===c).length})).filter(x=>role!=="chihhoi"||x.n>0);
+  const byChapter = CHAPTERS.map(c=>({c,n:list.filter(m=>m.chapter===c).length})).filter(x=>currentUser.role!=="chihhoi"||x.n>0);
   const max = Math.max(...byChapter.map(x=>x.n),1);
   const paidPct = list.length?Math.round(list.filter(m=>m.dues==="Đã đóng").length/list.length*100):0;
   return `
   <div class="kpis">
-    <div class="kpi"><div class="n">${list.length}</div><div class="l">${role==="chihhoi"?"Hội viên chi hội":"Tổng hội viên"} (dữ liệu giả)</div></div>
+    <div class="kpi"><div class="n">${list.length}</div><div class="l">${currentUser.role==="chihhoi"?"Hội viên chi hội":"Tổng hội viên"} (dữ liệu giả)</div></div>
     <div class="kpi"><div class="n">${list.filter(m=>m.joined>=2025).length}</div><div class="l">Hội viên mới từ 2025 (giả)</div></div>
     <div class="kpi"><div class="n">${paidPct}%</div><div class="l">Hội phí đã thu (giả)</div></div>
     <div class="kpi"><div class="n">${list.filter(m=>m.dues!=="Đã đóng").length}</div><div class="l">Chưa đóng / sắp đến hạn (giả)</div></div>
@@ -218,7 +291,7 @@ admin(){
   <div class="card"><h3>Việc cần xử lý</h3><div class="tablewrap"><table>
     <tr><th>Nội dung</th><th>Phạm vi</th><th>Trạng thái</th></tr>
     <tr><td>Hồ sơ kết nạp mới chờ duyệt (giả)</td><td>Yên Phong</td><td><span class="tag warn">Chờ duyệt</span></td></tr>
-    <tr><td>Hội phí sắp đến hạn — ${list.filter(m=>m.dues==="Sắp đến hạn").length} doanh nghiệp (giả)</td><td>${role==="chihhoi"?"Chi hội Từ Sơn":"Toàn Hội"}</td><td><span class="tag blue">Nhắc đóng</span></td></tr>
+    <tr><td>Hội phí sắp đến hạn — ${list.filter(m=>m.dues==="Sắp đến hạn").length} doanh nghiệp (giả)</td><td>${currentUser.role==="chihhoi"?"Chi hội Từ Sơn":"Toàn Hội"}</td><td><span class="tag blue">Nhắc đóng</span></td></tr>
     <tr><td>Đăng ký Hội nghị giao thương quý I — 186 lượt (giả)</td><td>Toàn Hội</td><td><span class="tag">Đang mở</span></td></tr>
   </table></div></div>`;
 },
@@ -227,8 +300,8 @@ members(){
   return `
   <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
     <h3 style="margin:0">${list.length} doanh nghiệp hội viên (dữ liệu giả)</h3>
-    <span><button class="btn ghost" style="margin-top:0" onclick="exportCSV()">⬇ Xuất Excel/CSV</button>
-    <button class="btn" style="margin-top:0" onclick="openAddForm()">+ Thêm hội viên</button></span></div>
+    <span>${can("members.export")?`<button class="btn ghost" style="margin-top:0" onclick="exportCSV()">⬇ Xuất Excel/CSV</button>`:""}
+    ${can("members.edit")?`<button class="btn" style="margin-top:0" onclick="openAddForm()">+ Thêm hội viên</button>`:`<span class="tag warn">Vai trò của anh/chị chỉ xem, không sửa hồ sơ</span>`}</span></div>
   <div class="tablewrap" style="margin-top:12px"><table>
   <tr><th>Doanh nghiệp</th><th>Ngành</th><th>Chi hội</th><th>Trạng thái</th><th>Hội phí</th><th></th></tr>
   ${list.map(m=>`<tr><td><b>${esc(m.name)}</b><br><span style="color:var(--mut)">${esc(m.id)} · ${esc(m.rep)}</span></td><td>${esc(m.industry)}</td><td>${esc(m.chapter)}</td><td>${statusTag(m.status)}</td><td>${duesTag(m.dues)}</td>
@@ -242,7 +315,7 @@ chapters(){
     return `<div class="card" style="margin:0"><h3>Chi hội ${c}</h3>
     <p>${list.length} doanh nghiệp (giả) · Đang hoạt động: ${list.filter(m=>m.status==="Đang hoạt động").length}<br>
     Hội phí đã đóng: ${list.filter(m=>m.dues==="Đã đóng").length}/${list.length}</p>
-    <button class="btn ghost" onclick="filter.chapter='${c}';filter.industry='Tất cả';role='hoivien';go('directory')">Xem danh sách</button></div>`;
+    <button class="btn ghost" onclick="filter.chapter='${c}';filter.industry='Tất cả';go('directory')">Xem danh sách</button></div>`;
   }).join("")}</div>
   <div class="card" style="margin-top:16px"><h3>Nguyên tắc phân quyền chi hội</h3>
   <p>Ban lãnh đạo Hội xem dữ liệu tổng thể; lãnh đạo chi hội chỉ truy cập phạm vi được giao. Chuyển hội viên giữa các chi hội phải ghi lý do và lưu lịch sử điều chuyển.</p></div>`;
@@ -252,14 +325,51 @@ approvals(){
   <div class="card"><h3>Hồ sơ kết nạp chờ duyệt (dữ liệu giả)</h3><div class="tablewrap"><table>
   <tr><th>Doanh nghiệp đăng ký</th><th>Ngành</th><th>Chi hội đề xuất</th><th></th></tr>
   <tr><td><b>Công ty TNHH Gốm Phù Lãng</b><br><span style="color:var(--mut)">Đăng ký trực tuyến · 17/12/2026</span></td><td>Dịch vụ</td><td>Quế Võ</td>
-  <td><button class="chip" onclick="approve(this,'Công ty TNHH Gốm Phù Lãng','Dịch vụ','Quế Võ')">Duyệt, cấp mã</button> <button class="chip" onclick="toast('Demo: yêu cầu bổ sung hồ sơ đã gửi cho doanh nghiệp')">Yêu cầu bổ sung</button></td></tr>
+  <td>${can("approvals.decide")?`<button class="chip" onclick="approve(this,'Công ty TNHH Gốm Phù Lãng','Dịch vụ','Quế Võ')">Duyệt, cấp mã</button> <button class="chip" onclick="toast('Demo: yêu cầu bổ sung hồ sơ đã gửi cho doanh nghiệp')">Yêu cầu bổ sung</button>`:`<span class="tag warn">Chưa có quyền duyệt</span>`}</td></tr>
   <tr><td><b>Công ty CP Cơ khí Việt Yên</b><br><span style="color:var(--mut)">Đăng ký trực tuyến · 16/12/2026</span></td><td>Sản xuất</td><td>Yên Phong</td>
-  <td><button class="chip" onclick="approve(this,'Công ty CP Cơ khí Việt Yên','Sản xuất','Yên Phong')">Duyệt, cấp mã</button> <button class="chip" onclick="toast('Demo: yêu cầu bổ sung hồ sơ đã gửi cho doanh nghiệp')">Yêu cầu bổ sung</button></td></tr>
+  <td>${can("approvals.decide")?`<button class="chip" onclick="approve(this,'Công ty CP Cơ khí Việt Yên','Sản xuất','Yên Phong')">Duyệt, cấp mã</button> <button class="chip" onclick="toast('Demo: yêu cầu bổ sung hồ sơ đã gửi cho doanh nghiệp')">Yêu cầu bổ sung</button>`:`<span class="tag warn">Chưa có quyền duyệt</span>`}</td></tr>
   </table></div>
   <p style="margin-top:10px">Khi được duyệt: hệ thống cấp mã hội viên, tạo tài khoản và gửi thông báo hướng dẫn sử dụng.</p></div>`;
 }
 };
 
+VIEWS.accounts = function(){
+  return `
+  <div class="card"><h3>Tài khoản người dùng (dữ liệu giả)</h3>
+  <p>Chủ tịch Hội / Quản trị hệ thống cấp tài khoản, gán vai trò và phạm vi dữ liệu. Khóa tài khoản là người đó không đăng nhập được nữa.</p>
+  <div class="tablewrap"><table>
+  <tr><th>Người dùng</th><th>Tài khoản</th><th>Vai trò</th><th>Phạm vi</th><th>Trạng thái</th><th></th></tr>
+  ${users.map(u=>`<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.login)}</td>
+  <td><select onchange="changeRole('${u.id}',this.value)" ${u.id===currentUser.id?"disabled":""}>${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${u.role===k?"selected":""}>${v.label}</option>`).join("")}</select></td>
+  <td>${esc(u.scope)}</td><td>${u.active?'<span class="tag">Đang hoạt động</span>':'<span class="tag bad">Đã khóa</span>'}</td>
+  <td>${u.id===currentUser.id?'<span class="tag blue">Đang đăng nhập</span>':`<button class="chip" onclick="toggleUser('${u.id}')">${u.active?"Khóa":"Mở khóa"}</button>`}</td></tr>`).join("")}
+  </table></div></div>
+  <div class="card"><h3>Ma trận quyền theo vai trò</h3>
+  <p>Bật/tắt từng quyền cho từng vai trò — thay đổi áp dụng ngay và ghi nhật ký. Kiểm tra theo <b>quyền cụ thể</b>, không chỉ tên vai trò.</p>
+  <div class="tablewrap"><table class="matrix">
+  <tr><th>Quyền</th>${Object.values(ROLES).map(r=>`<th>${r.label}</th>`).join("")}</tr>
+  ${PERMS.map(([key,label])=>`<tr><td>${label}<br><small style="color:var(--mut)">${key}</small></td>
+    ${Object.keys(ROLES).map(r=>`<td style="text-align:center"><input type="checkbox" ${matrix[r].includes(key)?"checked":""} ${can("permissions.manage")?"":"disabled"} onchange="togglePerm('${r}','${key}',this.checked)"></td>`).join("")}
+  </tr>`).join("")}
+  </table></div>
+  <p style="margin-top:10px">Bản thật: quyền còn được kiểm tra ở máy chủ và cơ sở dữ liệu; ẩn menu/nút trên giao diện chỉ là lớp trình bày.</p></div>`;
+};
+VIEWS.audit = function(){
+  return `<div class="card"><h3>Nhật ký thao tác (demo, lưu trên trình duyệt này)</h3>
+  ${auditLog.length?`<div class="tablewrap"><table><tr><th>Thời gian</th><th>Người thực hiện</th><th>Vai trò</th><th>Thao tác</th></tr>
+  ${auditLog.map(a=>`<tr><td>${esc(a.when)}</td><td>${esc(a.who)}</td><td>${esc(a.role)}</td><td>${esc(a.action)}</td></tr>`).join("")}</table></div>`
+  :`<p>Chưa có thao tác nào được ghi. Hãy đăng nhập, duyệt kết nạp, lập phiếu thu hoặc đổi quyền rồi quay lại đây.</p>`}
+  </div>`;
+};
+function toggleUser(id){ const u=users.find(x=>x.id===id); if(!u||u.id===currentUser.id) return; u.active=!u.active; saveJSON("bn-demo-users",users); audit((u.active?"Mở khóa":"Khóa")+" tài khoản "+u.login); render(); toast((u.active?"Đã mở khóa ":"Đã khóa ")+u.login+" (demo)."); }
+function changeRole(id,roleKey){ const u=users.find(x=>x.id===id); if(!u) return; u.role=roleKey; u.scope=ROLES[roleKey].scope; saveJSON("bn-demo-users",users); audit("Đổi vai trò "+u.login+" thành "+ROLES[roleKey].label); render(); toast("Đã gán vai trò "+ROLES[roleKey].label+" cho "+u.login+" (demo)."); }
+function togglePerm(roleKey,perm,on){
+  if(!can("permissions.manage")){ toast("Chưa có quyền sửa phân quyền (demo)."); render(); return; }
+  matrix[roleKey] = on ? [...new Set([...matrix[roleKey],perm])] : matrix[roleKey].filter(x=>x!==perm);
+  saveJSON("bn-demo-matrix",matrix);
+  audit((on?"Cấp quyền ":"Thu quyền ")+perm+" cho vai trò "+ROLES[roleKey].label);
+  render(); toast("Đã cập nhật quyền, áp dụng ngay (demo).");
+}
 function companyList(list){
   if(!list.length) return `<div class="card empty">Không tìm thấy doanh nghiệp phù hợp.<br>Thử bỏ bớt bộ lọc hoặc gõ từ khóa ngắn hơn.</div>`;
   return `<div class="co-list">${list.map(m=>`
@@ -283,14 +393,14 @@ function renderList(){
 }
 function homeSearch(){ filter.q = document.getElementById("hq").value; filter.industry="Tất cả"; go("directory"); }
 function joinEvent(i,join){ join?joinedEvents.add(i):joinedEvents.delete(i); render(); toast(join?"Đã đăng ký tham dự (demo). Điểm danh bằng thẻ QR tại sự kiện.":"Đã hủy đăng ký (demo)."); }
-function markPaid(id){ const m=members.find(x=>x.id===id); if(m){m.dues="Đã đóng"; save(); render(); toast("Đã lập phiếu thu và ghi nhận đóng hội phí cho "+m.name+" (demo).");} }
-function approve(btn,name,industry,chapter){
+function markPaid(id){ if(!can("dues.collect")){toast("Chưa có quyền lập phiếu thu (demo).");return;} const m=members.find(x=>x.id===id); if(m){m.dues="Đã đóng"; save(); audit("Lập phiếu thu hội phí cho "+m.name); render(); toast("Đã lập phiếu thu và ghi nhận đóng hội phí cho "+m.name+" (demo).");} }
+function approve(btn,name,industry,chapter){ if(!can("approvals.decide")){toast("Chưa có quyền duyệt kết nạp (demo).");return;} audit("Duyệt kết nạp "+name);
   const n = members.length+1;
   members.push({id:"BN-"+String(n).padStart(4,"0"),name,industry,chapter,area:"(dữ liệu giả)",status:"Đang hoạt động",need:"Tìm đối tác",product:"(chưa cập nhật)",rep:"(chưa cập nhật)",title:"Giám đốc",phone:"09xx xxx 0"+n,joined:2026,dues:"Sắp đến hạn",color:"g"});
   save(); btn.closest("tr").remove();
   toast("Đã duyệt kết nạp, cấp mã BN-"+String(n).padStart(4,"0")+" và tạo tài khoản (demo).");
 }
-function exportCSV(){
+function exportCSV(){ if(!can("members.export")){toast("Chưa có quyền xuất dữ liệu (demo).");return;} audit("Xuất danh sách hội viên CSV");
   const rows = [["Ma hoi vien","Doanh nghiep","Nganh","Chi hoi","Trang thai","Hoi phi"],...scoped().map(m=>[m.id,m.name,m.industry,m.chapter,m.status,m.dues])];
   const csv = "\ufeff"+rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(",")).join("\n");
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"})); a.download="danh-sach-hoi-vien-demo.csv"; a.click();
@@ -332,7 +442,7 @@ function addMember(e){
   if(members.some(m=>norm(m.name)===norm(name))){ toast("Cảnh báo trùng hồ sơ: doanh nghiệp này đã có trong danh sách (demo)."); return; }
   const n = members.length+1;
   members.push({id:"BN-"+String(n).padStart(4,"0"),name,industry:f.get("industry"),chapter:f.get("chapter"),area:"(dữ liệu giả)",status:"Đang hoạt động",need:f.get("need"),product:f.get("product")||"(chưa cập nhật)",rep:f.get("rep")||"(chưa cập nhật)",title:"Giám đốc",phone:"09xx xxx 0"+n,joined:2026,dues:"Sắp đến hạn",color:""});
-  save(); closeModal(); render();
+  save(); audit("Thêm hồ sơ hội viên "+name); closeModal(); render();
   toast("Đã tạo hồ sơ "+name+" với mã BN-"+String(n).padStart(4,"0")+" (demo).");
 }
 function openNeedForm(){
