@@ -25,7 +25,12 @@ const NOTICES = [
  {t:"Mời đăng ký Hội nghị kết nối giao thương quý I",d:"Ưu tiên doanh nghiệp đăng nhu cầu mua/bán trước ngày 05/01/2027.",when:"14/12/2026"},
  {t:"Cập nhật hồ sơ doanh nghiệp",d:"Đề nghị hội viên rà soát đầu mối liên hệ và ngành nghề trên ứng dụng.",when:"10/12/2026"}
 ];
-let members = load();
+let members = load().map(m=>({photo:"",facebook:"",website:"",tiktok:"",...m}));
+members.forEach((m,i)=>{ const slug="doanhnghiep"+(i+1)+".demo";
+  if(!m.facebook) m.facebook="https://facebook.com/"+slug;
+  if(!m.website) m.website="https://"+slug+".example.vn";
+  if(!m.tiktok) m.tiktok="https://tiktok.com/@"+slug;
+});
 let view = "home";
 let filter = {q:"", industry:"Tất cả", chapter:"Tất cả", need:"Tất cả"};
 let joinedEvents = new Set();
@@ -266,11 +271,12 @@ notices(){
 },
 profile(){
   const me = members[0];
-  return `<div class="card"><h3>${esc(me.name)} <span class="tag fake">DỮ LIỆU GIẢ</span></h3>
+  return `<div class="card">${companyCover(me,true)}<h3 style="margin-top:14px">${esc(me.name)} <span class="tag fake">DỮ LIỆU GIẢ</span></h3>
   <div class="tablewrap"><table>
-  ${[["Mã hội viên",me.id],["Ngành nghề",me.industry],["Sản phẩm / dịch vụ",me.product],["Chi hội",me.chapter],["Địa bàn",me.area],["Người đại diện",me.rep+" · "+me.title],["Điện thoại liên hệ",me.phone+" (chỉ hiện khi đồng ý công khai)"],["Năm gia nhập",me.joined],["Trạng thái",me.status],["Nhu cầu hợp tác",me.need]].map(r=>`<tr><th style="width:210px">${r[0]}</th><td>${esc(r[1])}</td></tr>`).join("")}
+  ${[["Mã hội viên",me.id],["Ngành nghề",me.industry],["Sản phẩm / dịch vụ",me.product],["Chi hội",me.chapter],["Địa bàn",me.area],["Người đại diện",me.rep+" · "+me.title],["Điện thoại liên hệ",me.phone+" (chỉ hiện khi đồng ý công khai)"],["Năm gia nhập",me.joined],["Trạng thái",me.status],["Nhu cầu hợp tác",me.need],["Facebook",me.facebook],["Website",me.website],["TikTok",me.tiktok]].map(r=>`<tr><th style="width:210px">${r[0]}</th><td>${esc(r[1])}</td></tr>`).join("")}
   </table></div>
-  <button class="btn" onclick="toast('Demo: hội viên tự cập nhật hồ sơ, Văn phòng Hội rà soát thay đổi')">Cập nhật hồ sơ</button>
+  ${socialLinks(me)}
+  <button class="btn" onclick="openProfileForm()">Cập nhật hồ sơ, ảnh và liên kết</button>
   <button class="btn navy" onclick="go('qr')">Xem thẻ hội viên QR</button></div>`;
 },
 admin(){
@@ -370,10 +376,19 @@ function togglePerm(roleKey,perm,on){
   audit((on?"Cấp quyền ":"Thu quyền ")+perm+" cho vai trò "+ROLES[roleKey].label);
   render(); toast("Đã cập nhật quyền, áp dụng ngay (demo).");
 }
+function socialLinks(m){
+  const item=(icon,label,url)=>url?`<a class="social" href="${esc(url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${icon} ${label}</a>`:"";
+  return `<div class="socials">${item("f","Facebook",m.facebook)}${item("🌐","Website",m.website)}${item("♪","TikTok",m.tiktok)}</div>`;
+}
+function companyCover(m,big){
+  if(m.photo) return `<div class="cover ${big?"big":""}"><img src="${esc(m.photo)}" alt="Ảnh ${esc(m.name)}"></div>`;
+  return `<div class="cover ${big?"big":""} grad-${m.color||"b"}"><span>${initials(m.name)}</span><small>Ảnh doanh nghiệp (minh họa)</small></div>`;
+}
 function companyList(list){
   if(!list.length) return `<div class="card empty">Không tìm thấy doanh nghiệp phù hợp.<br>Thử bỏ bớt bộ lọc hoặc gõ từ khóa ngắn hơn.</div>`;
   return `<div class="co-list">${list.map(m=>`
   <button class="co-card" onclick="openCompany('${m.id}')">
+    ${companyCover(m)}
     <span class="logo ${m.color}">${initials(m.name)}</span>
     <span><h4>${esc(m.name)} <span class="tag fake">GIẢ</span></h4>
     <p>${esc(m.product)}<br>${esc(m.industry)} · Chi hội ${esc(m.chapter)}</p>
@@ -410,11 +425,13 @@ function openCompany(id){
   const m = members.find(x=>x.id===id); if(!m) return;
   document.getElementById("modal").innerHTML = `
   <div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal">
-    <div style="display:flex;gap:13px;align-items:center"><div class="logo ${m.color}">${initials(m.name)}</div>
+    ${companyCover(m,true)}
+    <div style="display:flex;gap:13px;align-items:center;margin-top:14px"><div class="logo ${m.color}">${initials(m.name)}</div>
     <div><h3>${esc(m.name)}</h3><span class="tag fake">DỮ LIỆU GIẢ</span> ${statusTag(m.status)}</div></div>
     <div style="margin-top:14px">
-    ${[["Mã hội viên",m.id],["Ngành nghề",m.industry],["Sản phẩm / dịch vụ",m.product],["Chi hội",m.chapter],["Địa bàn",m.area],["Người đại diện",m.rep+" · "+m.title],["Điện thoại",m.phone+" (hiện khi đồng ý công khai)"],["Năm gia nhập",m.joined],["Nhu cầu hợp tác",m.need],["Hội phí",m.dues]].map(r=>`<div class="row"><span>${r[0]}</span><b>${esc(r[1])}</b></div>`).join("")}
+    ${[["Mã hội viên",m.id],["Ngành nghề",m.industry],["Sản phẩm / dịch vụ",m.product],["Chi hội",m.chapter],["Địa bàn",m.area],["Người đại diện",m.rep+" · "+m.title],["Điện thoại",m.phone+" (hiện khi đồng ý công khai)"],["Năm gia nhập",m.joined],["Nhu cầu hợp tác",m.need],["Hội phí",m.dues],["Facebook",m.facebook||"(chưa gắn)"],["Website",m.website||"(chưa gắn)"],["TikTok",m.tiktok||"(chưa gắn)"]].map(r=>`<div class="row"><span>${r[0]}</span><b>${esc(r[1])}</b></div>`).join("")}
     </div>
+    ${socialLinks(m)}
     <button class="btn" onclick="closeModal();toast('Demo: đã gửi lời mời kết nối tới ${esc(m.name)}')">🤝 Gửi lời mời kết nối</button>
     <button class="btn ghost" onclick="closeModal()">Đóng</button>
   </div></div>`;
@@ -429,6 +446,10 @@ function openAddForm(){
       <div class="field"><label>Chi hội</label><select name="chapter">${CHAPTERS.map(c=>`<option>${c}</option>`).join("")}</select></div>
       <div class="field"><label>Sản phẩm / dịch vụ</label><input name="product" placeholder="Mô tả ngắn"></div>
       <div class="field"><label>Người đại diện</label><input name="rep" placeholder="Họ tên"></div>
+      <div class="field"><label>Ảnh doanh nghiệp (đường dẫn ảnh)</label><input name="photo" placeholder="https://…/anh-doanh-nghiep.jpg"></div>
+      <div class="field"><label>Facebook</label><input name="facebook" placeholder="https://facebook.com/ten-doanh-nghiep"></div>
+      <div class="field"><label>Website</label><input name="website" placeholder="https://ten-doanh-nghiep.vn"></div>
+      <div class="field"><label>TikTok</label><input name="tiktok" placeholder="https://tiktok.com/@ten-doanh-nghiep"></div>
       <div class="field"><label>Nhu cầu hợp tác</label><select name="need">${["Tìm khách hàng","Tìm nhà cung cấp","Tìm đối tác","Tuyển dụng","Mở rộng thị trường"].map(i=>`<option>${i}</option>`).join("")}</select></div>
       <button class="btn" type="submit">Lưu hồ sơ</button>
       <button class="btn ghost" type="button" onclick="closeModal()">Hủy</button>
@@ -441,9 +462,31 @@ function addMember(e){
   const name = String(f.get("name")).trim();
   if(members.some(m=>norm(m.name)===norm(name))){ toast("Cảnh báo trùng hồ sơ: doanh nghiệp này đã có trong danh sách (demo)."); return; }
   const n = members.length+1;
-  members.push({id:"BN-"+String(n).padStart(4,"0"),name,industry:f.get("industry"),chapter:f.get("chapter"),area:"(dữ liệu giả)",status:"Đang hoạt động",need:f.get("need"),product:f.get("product")||"(chưa cập nhật)",rep:f.get("rep")||"(chưa cập nhật)",title:"Giám đốc",phone:"09xx xxx 0"+n,joined:2026,dues:"Sắp đến hạn",color:""});
+  members.push({id:"BN-"+String(n).padStart(4,"0"),name,industry:f.get("industry"),chapter:f.get("chapter"),area:"(dữ liệu giả)",status:"Đang hoạt động",need:f.get("need"),product:f.get("product")||"(chưa cập nhật)",rep:f.get("rep")||"(chưa cập nhật)",title:"Giám đốc",phone:"09xx xxx 0"+n,joined:2026,dues:"Sắp đến hạn",color:"",photo:f.get("photo")||"",facebook:f.get("facebook")||"",website:f.get("website")||"",tiktok:f.get("tiktok")||""});
   save(); audit("Thêm hồ sơ hội viên "+name); closeModal(); render();
   toast("Đã tạo hồ sơ "+name+" với mã BN-"+String(n).padStart(4,"0")+" (demo).");
+}
+function openProfileForm(){
+  const me=members[0];
+  document.getElementById("modal").innerHTML = `
+  <div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal">
+    <h3>Cập nhật hồ sơ doanh nghiệp</h3><p style="color:var(--mut);font-size:13.5px">Ảnh và liên kết mạng xã hội hiện trên danh bạ, hồ sơ và thẻ hội viên. Demo lưu trên trình duyệt này.</p>
+    <form onsubmit="saveProfile(event)">
+      <div class="field"><label>Ảnh doanh nghiệp (đường dẫn ảnh)</label><input name="photo" value="${esc(me.photo)}" placeholder="https://…/anh-doanh-nghiep.jpg"></div>
+      <div class="field"><label>Facebook</label><input name="facebook" value="${esc(me.facebook)}" placeholder="https://facebook.com/ten-doanh-nghiep"></div>
+      <div class="field"><label>Website</label><input name="website" value="${esc(me.website)}" placeholder="https://ten-doanh-nghiep.vn"></div>
+      <div class="field"><label>TikTok</label><input name="tiktok" value="${esc(me.tiktok)}" placeholder="https://tiktok.com/@ten-doanh-nghiep"></div>
+      <button class="btn" type="submit">Lưu hồ sơ</button>
+      <button class="btn ghost" type="button" onclick="closeModal()">Hủy</button>
+    </form>
+  </div></div>`;
+}
+function saveProfile(e){
+  e.preventDefault(); const f=new FormData(e.target); const me=members[0];
+  me.photo=String(f.get("photo")||"").trim(); me.facebook=String(f.get("facebook")||"").trim();
+  me.website=String(f.get("website")||"").trim(); me.tiktok=String(f.get("tiktok")||"").trim();
+  save(); audit("Cập nhật ảnh và liên kết hồ sơ doanh nghiệp"); closeModal(); render();
+  toast("Đã cập nhật ảnh, Facebook, Website, TikTok (demo).");
 }
 function openNeedForm(){
   document.getElementById("modal").innerHTML = `
