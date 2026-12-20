@@ -45,7 +45,7 @@ button{cursor:pointer;font:inherit}
 .filters input,.filters select{padding:12px 14px;border:1px solid #d5deec;border-radius:12px;font-size:15px;background:#fff;outline:none}
 .filters input{flex:1;min-width:210px}
 .co-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(315px,1fr));gap:14px;margin-top:6px}
-.co-card{display:flex;gap:13px;background:#fff;border:1px solid var(--line);border-radius:17px;padding:16px;text-align:left;width:100%}
+.co-card{display:flex;flex-direction:column;gap:12px;align-items:stretch;background:#fff;border:1px solid var(--line);border-radius:17px;padding:16px;text-align:left;width:100%}
 .co-card:hover{border-color:var(--gold)}
 .logo{width:52px;height:52px;border-radius:14px;background:linear-gradient(135deg,var(--navy2),#2b6cb0);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:17px;flex:none}
 .logo.g{background:linear-gradient(135deg,#137a43,#2f9e63)}.logo.o{background:linear-gradient(135deg,#9a6a12,#c9a227)}.logo.p{background:linear-gradient(135deg,#5b3a8e,#7c5cbf)}.logo.r{background:linear-gradient(135deg,#8e2f2f,#bf5c5c)}
@@ -134,3 +134,7 @@ form input,form select,form textarea{width:100%;padding:12px 14px;border:1px sol
 
 .modal.wide{max-width:640px;max-height:92vh;overflow-y:auto}
 .modal h4.sec{margin:18px 0 8px;color:var(--navy);font-size:14px;letter-spacing:.03em;text-transform:uppercase}
+
+.co-body{display:flex;gap:13px;align-items:flex-start}
+.co-info{flex:1;min-width:0}
+.co-card .cover{height:150px}

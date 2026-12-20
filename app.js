@@ -35,6 +35,12 @@ members.forEach((m,i)=>{ const slug="doanhnghiep"+(i+1)+".demo";
   if(!m.facebook) m.facebook="https://facebook.com/"+slug;
   if(!m.website) m.website="https://"+slug+".example.vn";
   if(!m.tiktok) m.tiktok="https://tiktok.com/@"+slug;
+  if(!m.photo) m.photo="https://picsum.photos/seed/hoivien"+(i+1)+"/800/450";
+  if(!m.youtube && i%2===0) m.youtube="https://youtube.com/@"+slug;
+  if(!m.zalo && i%3!==2) m.zalo="https://zalo.me/09xxxxxxxx";
+  if(!m.linkedin && i%3===0) m.linkedin="https://linkedin.com/company/"+slug;
+  if(!m.instagram && i%4===1) m.instagram="https://instagram.com/"+slug;
+  if(!m.x && i%5===2) m.x="https://x.com/"+slug;
 });
 let view = "home";
 let filter = {q:"", industry:"Tất cả", chapter:"Tất cả", need:"Tất cả"};
@@ -382,8 +388,11 @@ function togglePerm(roleKey,perm,on){
   render(); toast("Đã cập nhật quyền, áp dụng ngay (demo).");
 }
 function socialLinks(m){
-  const item=(icon,label,url)=>url?`<a class="social" href="${esc(url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${icon} ${label}</a>`:"";
-  return `<div class="socials">${item("f","Facebook",m.facebook)}${item("🌐","Website",m.website)}${item("♪","TikTok",m.tiktok)}</div>`;
+  const platforms=[["f","Facebook",m.facebook],["🌐","Website",m.website],["♪","TikTok",m.tiktok],
+    ["▶","YouTube",m.youtube],["Z","Zalo",m.zalo],["in","LinkedIn",m.linkedin],
+    ["◎","Instagram",m.instagram],["𝕏","X (Twitter)",m.x]];
+  const items=platforms.filter(x=>x[2]).map(x=>`<a class="social" href="${esc(x[2])}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${x[0]} ${x[1]}</a>`).join("");
+  return items?`<div class="socials">${items}</div>`:"";
 }
 function companyCover(m,big){
   if(m.photo) return `<div class="cover ${big?"big":""}"><img src="${esc(m.photo)}" alt="Ảnh ${esc(m.name)}"></div>`;
@@ -394,10 +403,12 @@ function companyList(list){
   return `<div class="co-list">${list.map(m=>`
   <button class="co-card" onclick="openCompany('${m.id}')">
     ${companyCover(m)}
-    <span class="logo ${m.color}">${initials(m.name)}</span>
-    <span><h4>${esc(m.name)} <span class="tag fake">GIẢ</span></h4>
-    <p>${esc(m.product)}<br>${esc(m.industry)} · Chi hội ${esc(m.chapter)}</p>
-    ${statusTag(m.status)} <span class="tag blue">${esc(m.need)}</span></span>
+    <span class="co-body">
+      <span class="logo ${m.color}">${initials(m.name)}</span>
+      <span class="co-info"><h4>${esc(m.name)} <span class="tag fake">GIẢ</span></h4>
+      <p>${esc(m.product)}<br>${esc(m.industry)} · Chi hội ${esc(m.chapter)}</p>
+      ${statusTag(m.status)} <span class="tag blue">${esc(m.need)}</span></span>
+    </span>
   </button>`).join("")}</div>`;
 }
 function renderList(){
@@ -446,6 +457,11 @@ function openCompany(id){
     ${row("Facebook",m.facebook)}
     ${row("Website",m.website)}
     ${row("TikTok",m.tiktok)}
+    ${m.youtube?row("YouTube",m.youtube):""}
+    ${m.zalo?row("Zalo",m.zalo):""}
+    ${m.linkedin?row("LinkedIn",m.linkedin):""}
+    ${m.instagram?row("Instagram",m.instagram):""}
+    ${m.x?row("X (Twitter)",m.x):""}
     <h4 class="sec">Thông tin doanh nghiệp & hội viên</h4>
     ${row("Mã hội viên",m.id)}
     ${row("Ngành nghề",m.industry)}
@@ -476,6 +492,11 @@ function openAddForm(){
       <div class="field"><label>Facebook</label><input name="facebook" placeholder="https://facebook.com/ten-doanh-nghiep"></div>
       <div class="field"><label>Website</label><input name="website" placeholder="https://ten-doanh-nghiep.vn"></div>
       <div class="field"><label>TikTok</label><input name="tiktok" placeholder="https://tiktok.com/@ten-doanh-nghiep"></div>
+      <div class="field"><label>YouTube</label><input name="youtube" placeholder="https://youtube.com/@ten-doanh-nghiep"></div>
+      <div class="field"><label>Zalo</label><input name="zalo" placeholder="https://zalo.me/09xxxxxxxx"></div>
+      <div class="field"><label>LinkedIn</label><input name="linkedin" placeholder="https://linkedin.com/company/ten-doanh-nghiep"></div>
+      <div class="field"><label>Instagram</label><input name="instagram" placeholder="https://instagram.com/ten-doanh-nghiep"></div>
+      <div class="field"><label>X (Twitter)</label><input name="x" placeholder="https://x.com/ten-doanh-nghiep"></div>
       <div class="field"><label>Nhu cầu hợp tác</label><select name="need">${["Tìm khách hàng","Tìm nhà cung cấp","Tìm đối tác","Tuyển dụng","Mở rộng thị trường"].map(i=>`<option>${i}</option>`).join("")}</select></div>
       <button class="btn" type="submit">Lưu hồ sơ</button>
       <button class="btn ghost" type="button" onclick="closeModal()">Hủy</button>
@@ -488,7 +509,7 @@ function addMember(e){
   const name = String(f.get("name")).trim();
   if(members.some(m=>norm(m.name)===norm(name))){ toast("Cảnh báo trùng hồ sơ: doanh nghiệp này đã có trong danh sách (demo)."); return; }
   const n = members.length+1;
-  members.push({id:"BN-"+String(n).padStart(4,"0"),name,industry:f.get("industry"),chapter:f.get("chapter"),area:"(dữ liệu giả)",status:"Đang hoạt động",need:f.get("need"),product:f.get("product")||"(chưa cập nhật)",rep:f.get("rep")||"(chưa cập nhật)",title:"Giám đốc",phone:"09xx xxx 0"+n,joined:2026,dues:"Sắp đến hạn",color:"",photo:f.get("photo")||"",facebook:f.get("facebook")||"",website:f.get("website")||"",tiktok:f.get("tiktok")||""});
+  members.push({id:"BN-"+String(n).padStart(4,"0"),name,industry:f.get("industry"),chapter:f.get("chapter"),area:"(dữ liệu giả)",status:"Đang hoạt động",need:f.get("need"),product:f.get("product")||"(chưa cập nhật)",rep:f.get("rep")||"(chưa cập nhật)",title:"Giám đốc",phone:"09xx xxx 0"+n,joined:2026,dues:"Sắp đến hạn",color:"",photo:f.get("photo")||"",facebook:f.get("facebook")||"",website:f.get("website")||"",tiktok:f.get("tiktok")||"",youtube:f.get("youtube")||"",zalo:f.get("zalo")||"",linkedin:f.get("linkedin")||"",instagram:f.get("instagram")||"",x:f.get("x")||""});
   save(); audit("Thêm hồ sơ hội viên "+name); closeModal(); render();
   toast("Đã tạo hồ sơ "+name+" với mã BN-"+String(n).padStart(4,"0")+" (demo).");
 }
@@ -502,6 +523,11 @@ function openProfileForm(){
       <div class="field"><label>Facebook</label><input name="facebook" value="${esc(me.facebook)}" placeholder="https://facebook.com/ten-doanh-nghiep"></div>
       <div class="field"><label>Website</label><input name="website" value="${esc(me.website)}" placeholder="https://ten-doanh-nghiep.vn"></div>
       <div class="field"><label>TikTok</label><input name="tiktok" value="${esc(me.tiktok)}" placeholder="https://tiktok.com/@ten-doanh-nghiep"></div>
+      <div class="field"><label>YouTube</label><input name="youtube" value="${esc(me.youtube||"")}" placeholder="https://youtube.com/@ten-doanh-nghiep"></div>
+      <div class="field"><label>Zalo</label><input name="zalo" value="${esc(me.zalo||"")}" placeholder="https://zalo.me/09xxxxxxxx"></div>
+      <div class="field"><label>LinkedIn</label><input name="linkedin" value="${esc(me.linkedin||"")}" placeholder="https://linkedin.com/company/ten-doanh-nghiep"></div>
+      <div class="field"><label>Instagram</label><input name="instagram" value="${esc(me.instagram||"")}" placeholder="https://instagram.com/ten-doanh-nghiep"></div>
+      <div class="field"><label>X (Twitter)</label><input name="x" value="${esc(me.x||"")}" placeholder="https://x.com/ten-doanh-nghiep"></div>
       <button class="btn" type="submit">Lưu hồ sơ</button>
       <button class="btn ghost" type="button" onclick="closeModal()">Hủy</button>
     </form>
@@ -511,6 +537,7 @@ function saveProfile(e){
   e.preventDefault(); const f=new FormData(e.target); const me=members[0];
   me.photo=String(f.get("photo")||"").trim(); me.facebook=String(f.get("facebook")||"").trim();
   me.website=String(f.get("website")||"").trim(); me.tiktok=String(f.get("tiktok")||"").trim();
+  ["youtube","zalo","linkedin","instagram","x"].forEach(k=>me[k]=String(f.get(k)||"").trim());
   save(); audit("Cập nhật ảnh và liên kết hồ sơ doanh nghiệp"); closeModal(); render();
   toast("Đã cập nhật ảnh, Facebook, Website, TikTok (demo).");
 }
