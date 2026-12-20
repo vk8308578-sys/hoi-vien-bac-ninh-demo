@@ -57,7 +57,7 @@ async function signIn(e){
 async function signUp(e){
   e.preventDefault();
   const f=new FormData(e.target);
-  const {data,error}=await sb.auth.signUp({email:f.get("email"),password:f.get("password")});
+  const {data,error}=await sb.auth.signUp({email:f.get("email"),password:f.get("password"),options:{emailRedirectTo:location.href.split("#")[0]}});
   if(error){toast("Tạo tài khoản không được: "+error.message);return;}
   if(data.user) await sb.from("profiles").upsert({id:data.user.id,email:data.user.email},{onConflict:"id",ignoreDuplicates:true});
   toast("Đã tạo tài khoản. Kiểm tra email để xác nhận (nếu hệ thống yêu cầu), rồi đăng nhập. Vai trò mặc định: Hội viên — quản trị sẽ cấp quyền.");
