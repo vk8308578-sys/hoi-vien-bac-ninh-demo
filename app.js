@@ -115,7 +115,7 @@ function isAdmin(){ return can("dashboard.view"); }
 const NAV_GROUPS = [
  ["Tổng quan",[["home","⌂","Trang chủ","profile.view"],["admin","▦","Bảng điều khiển","dashboard.view"]]],
  ["Hội viên",[["directory","📒","Danh bạ","directory.view"],["members","🏢","Quản lý hội viên","members.view"],["chapters","🧭","Chi hội","chapters.view"],["approvals","✅","Duyệt kết nạp","approvals.decide"],["profile","🏢","Hồ sơ doanh nghiệp","profile.view"],["qr","▦","Thẻ QR","qr.view"]]],
- ["Vận hành",[["dues","🧾","Hội phí & quỹ","dues.view"],["events","📅","Sự kiện","events.view"],["trade","🤝","Giao thương","trade.view"],["notices","🔔","Thông báo","notices.view"]]],
+ ["Vận hành",[["dues","🧾","Hội phí & quỹ","dues.view"],["events","📅","Sự kiện","events.view"],["trade","🤝","Giao thương","trade.view"],["notices","🔔","Thông báo & hộp thư","notices.view"],["guide","📖","Hướng dẫn sử dụng",null]]],
  ["Hệ thống",[["accounts","👥","Tài khoản & phân quyền","accounts.manage"],["audit","📜","Nhật ký hệ thống","audit.view"]]]
 ];
 function visibleNav(){ return NAV_GROUPS.map(g=>[g[0],g[1].filter(n=>!n[3]||can(n[3]))]).filter(g=>g[1].length); }
@@ -145,7 +145,7 @@ function render(){
   const groups = visibleNav();
   const flat = groups.flatMap(g=>g[1]);
   if(!flat.some(n=>n[0]===view)) view = flat[0][0];
-  const titles = {home:"Trang chủ hội viên",directory:"Danh bạ hội viên",qr:"Thẻ hội viên điện tử",events:"Sự kiện của Hội",trade:"Kết nối giao thương",dues: currentUser.role==="hoivien"?"Hội phí của doanh nghiệp":"Hội phí, quỹ và thu chi",notices:"Tin tức và thông báo",profile:"Hồ sơ doanh nghiệp",admin: currentUser.role==="chihhoi"?"Tổng quan Chi hội Từ Sơn":"Bảng điều khiển",members:"Quản lý hội viên",chapters:"Chi hội và cơ cấu tổ chức",approvals:"Duyệt kết nạp hội viên mới",accounts:"Tài khoản & phân quyền",audit:"Nhật ký hệ thống"};
+  const titles = {home:"Trang chủ hội viên",directory:"Danh bạ hội viên",qr:"Thẻ hội viên điện tử",events:"Sự kiện của Hội",trade:"Kết nối giao thương",dues: currentUser.role==="hoivien"?"Hội phí của doanh nghiệp":"Hội phí, quỹ và thu chi",notices:"Tin tức và thông báo",profile:"Hồ sơ doanh nghiệp",admin: currentUser.role==="chihhoi"?"Tổng quan Chi hội Từ Sơn":"Bảng điều khiển",members:"Quản lý hội viên",chapters:"Chi hội và cơ cấu tổ chức",approvals:"Duyệt kết nạp hội viên mới",accounts:"Tài khoản & phân quyền",audit:"Nhật ký hệ thống",guide:"Hướng dẫn sử dụng"};
   document.getElementById("app").innerHTML = `
   <div class="layout">
     <aside class="side">
@@ -398,6 +398,194 @@ function companyCover(m,big){
   if(m.photo) return `<div class="cover ${big?"big":""}"><img src="${esc(m.photo)}" alt="Ảnh ${esc(m.name)}"></div>`;
   return `<div class="cover ${big?"big":""} grad-${m.color||"b"}"><span>${initials(m.name)}</span><small>Ảnh doanh nghiệp (minh họa)</small></div>`;
 }
+
+/* ===== Hội phí & quỹ v2 + hộp thư + hướng dẫn ===== */
+const FEE = 5000000;
+let payments = loadJSON("bn-demo-payments", members.filter(m=>m.dues==="Đã đóng").map((m,i)=>({code:"PT-2027-"+String(i+1).padStart(3,"0"),memberId:m.id,amount:FEE,method:i%2?"Chuyển khoản":"Tiền mặt",date:"05/01/2027",by:"Chị Kế toán Hội (giả)",note:"Hội phí năm 2027"})));
+let expenses = loadJSON("bn-demo-expenses", [
+ {code:"PC-001",title:"Thuê hội trường Hội nghị giao thương quý I",amount:12000000,date:"10/01/2027",by:"Chị Văn phòng Hội (giả)",status:"Chờ duyệt"},
+ {code:"PC-002",title:"In thẻ hội viên và tài liệu",amount:3500000,date:"08/01/2027",by:"Chị Kế toán Hội (giả)",status:"Đã duyệt"}
+]);
+let inbox = loadJSON("bn-demo-inbox", [
+ {to:"BN-0001",from:"Văn phòng Hội",title:"Thư chào mừng hội viên",body:"Kính gửi Công ty CP Minh Phát, Hội trân trọng chào đón doanh nghiệp gia nhập. Anh/chị đăng nhập ứng dụng để cập nhật hồ sơ, gắn ảnh và liên kết Facebook/Website/TikTok. (Thư giả lập)",when:"18/12/2026",read:false},
+ {to:"BN-0001",from:"Kế toán Hội",title:"Nhắc đóng hội phí năm 2027",body:"Hội phí năm 2027 là 5.000.000 đ, hạn đóng 31/01/2027. Anh/chị vào mục Hội phí để xác nhận thanh toán. (Thư giả lập)",when:"16/12/2026",read:false}
+]);
+function money(n){ return n.toLocaleString("vi-VN")+" đ"; }
+function paidOf(id){ return payments.filter(x=>x.memberId===id).reduce((a,x)=>a+x.amount,0); }
+function sendMail(to,from,title,body){ inbox.unshift({to,from,title,body,when:new Date().toLocaleDateString("vi-VN"),read:false}); saveJSON("bn-demo-inbox",inbox); }
+
+VIEWS.dues = function(){
+  if(currentUser.role==="hoivien"){
+    const me=members[0], paid=paidOf(me.id), debt=Math.max(FEE-paid,0);
+    const mine=payments.filter(x=>x.memberId===me.id);
+    return `<div class="kpis">
+      <div class="kpi"><div class="n">${money(FEE)}</div><div class="l">Hội phí phải đóng 2027</div></div>
+      <div class="kpi"><div class="n">${money(paid)}</div><div class="l">Đã đóng</div></div>
+      <div class="kpi"><div class="n">${money(debt)}</div><div class="l">Còn phải đóng · hạn 31/01/2027</div></div>
+      <div class="kpi"><div class="n">${debt===0?"Đã đủ ✓":"Chưa đủ"}</div><div class="l">Trạng thái hội phí</div></div></div>
+    <div class="card"><h3>Thanh toán hội phí</h3>
+      <p>Chuyển khoản theo thông tin Hội cung cấp, ghi nội dung: <b>${me.id} hoi phi 2027</b>. Sau khi chuyển, bấm xác nhận để kế toán kiểm tra và lập phiếu thu.</p>
+      ${debt>0?`<button class="btn" onclick="confirmTransfer()">Tôi đã chuyển khoản ${money(debt)}</button>`:`<span class="tag">Doanh nghiệp đã đóng đủ hội phí 2027</span>`}
+    </div>
+    <div class="card"><h3>Lịch sử phiếu thu của doanh nghiệp</h3>
+      ${mine.length?`<div class="tablewrap"><table><tr><th>Số phiếu</th><th>Ngày</th><th>Số tiền</th><th>Hình thức</th><th>Người lập</th></tr>
+      ${mine.map(x=>`<tr><td>${x.code}</td><td>${x.date}</td><td>${money(x.amount)}</td><td>${x.method}</td><td>${esc(x.by)}</td></tr>`).join("")}</table></div>`
+      :"<p>Chưa có phiếu thu nào.</p>"}</div>`;
+  }
+  const list=scoped();
+  const must=list.length*FEE, got=list.reduce((a,m)=>a+Math.min(paidOf(m.id),FEE),0), debt=must-got;
+  const fundIn=payments.reduce((a,x)=>a+x.amount,0);
+  const fundOut=expenses.filter(e=>e.status==="Đã duyệt").reduce((a,e)=>a+e.amount,0);
+  return `<div class="kpis">
+    <div class="kpi"><div class="n">${money(must)}</div><div class="l">Phải thu hội phí 2027 (${list.length} DN)</div></div>
+    <div class="kpi"><div class="n">${money(got)}</div><div class="l">Đã thu (${must?Math.round(got/must*100):0}%)</div></div>
+    <div class="kpi"><div class="n">${money(debt)}</div><div class="l">Còn phải thu</div></div>
+    <div class="kpi"><div class="n">${money(fundIn-fundOut)}</div><div class="l">Tồn quỹ (thu ${money(fundIn)} − chi đã duyệt ${money(fundOut)})</div></div></div>
+  <div class="card"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center">
+    <h3 style="margin:0">Thu hội phí theo doanh nghiệp</h3>
+    <span>${can("dues.collect")?`<button class="btn ghost" style="margin-top:0" onclick="remindAll()">✉ Nhắc đóng tất cả còn nợ</button>`:""}
+    <button class="btn ghost" style="margin-top:0" onclick="exportDues()">⬇ Xuất báo cáo thu</button></span></div>
+  <div class="tablewrap" style="margin-top:12px"><table>
+  <tr><th>Doanh nghiệp</th><th>Chi hội</th><th>Phải thu</th><th>Đã đóng</th><th>Còn nợ</th><th>Hạn</th><th>Trạng thái</th><th></th></tr>
+  ${list.map(m=>{const paid=Math.min(paidOf(m.id),FEE),d=FEE-paid;return `<tr>
+    <td><b>${esc(m.name)}</b><br><span style="color:var(--mut)">${m.id}</span></td><td>${esc(m.chapter)}</td>
+    <td>${money(FEE)}</td><td>${money(paid)}</td><td>${d?money(d):"—"}</td><td>31/01/2027</td>
+    <td>${d===0?'<span class="tag">Đã đóng đủ</span>':paid>0?'<span class="tag warn">Đóng một phần</span>':'<span class="tag bad">Chưa đóng</span>'}</td>
+    <td style="white-space:nowrap">${can("dues.collect")&&d>0?`<button class="chip" onclick="openReceipt('${m.id}')">Lập phiếu thu</button> <button class="chip" onclick="remindOne('${m.id}')">Nhắc đóng</button>`:""}</td></tr>`}).join("")}
+  </table></div></div>
+  <div class="grid2">
+    <div class="card"><h3>Phiếu thu gần nhất</h3><div class="tablewrap"><table>
+      <tr><th>Số phiếu</th><th>Doanh nghiệp</th><th>Số tiền</th><th>Hình thức</th></tr>
+      ${payments.slice(-6).reverse().map(x=>{const m=members.find(y=>y.id===x.memberId);return `<tr><td>${x.code}</td><td>${esc(m?m.name:x.memberId)}</td><td>${money(x.amount)}</td><td>${x.method}</td></tr>`}).join("")}
+    </table></div></div>
+    <div class="card"><h3>Phiếu chi & duyệt chi</h3>
+      <p>Người lập phiếu chi không tự duyệt được; Chủ tịch Hội duyệt khoản chi.</p>
+      <div class="tablewrap"><table><tr><th>Nội dung</th><th>Số tiền</th><th>Người lập</th><th>Trạng thái</th><th></th></tr>
+      ${expenses.map((e,i)=>`<tr><td>${esc(e.title)}</td><td>${money(e.amount)}</td><td>${esc(e.by)}</td>
+        <td>${e.status==="Đã duyệt"?'<span class="tag">Đã duyệt</span>':'<span class="tag warn">Chờ duyệt</span>'}</td>
+        <td>${e.status!=="Đã duyệt"&&currentUser.role==="chutich"?`<button class="chip" onclick="approveExpense(${i})">Duyệt chi</button>`:""}</td></tr>`).join("")}
+      </table></div>
+      ${can("dues.collect")||currentUser.role==="vanphong"?`<button class="btn" onclick="openExpense()">+ Lập phiếu chi</button>`:""}
+    </div>
+  </div>`;
+};
+function confirmTransfer(){
+  const me=members[0];
+  sendMail("ketoan","Hội viên "+me.name,"Xác nhận đã chuyển khoản hội phí",me.name+" ("+me.id+") thông báo đã chuyển khoản hội phí 2027, đề nghị kế toán kiểm tra và lập phiếu thu. (Thư giả lập)");
+  audit("Hội viên xác nhận chuyển khoản hội phí");
+  toast("Đã gửi xác nhận tới kế toán (demo). Kế toán kiểm tra tiền về sẽ lập phiếu thu.");
+}
+function openReceipt(id){
+  const m=members.find(x=>x.id===id), debt=FEE-Math.min(paidOf(id),FEE);
+  document.getElementById("modal").innerHTML=`<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal">
+    <h3>Lập phiếu thu hội phí</h3><p style="color:var(--mut)">${esc(m.name)} · ${m.id} · Còn nợ ${money(debt)}</p>
+    <form onsubmit="saveReceipt(event,'${id}')">
+      <div class="field"><label>Số tiền thu (đ) *</label><input name="amount" type="number" min="1" max="${debt}" value="${debt}" required></div>
+      <div class="field"><label>Hình thức</label><select name="method"><option>Chuyển khoản</option><option>Tiền mặt</option></select></div>
+      <div class="field"><label>Ghi chú</label><input name="note" value="Hội phí năm 2027"></div>
+      <button class="btn" type="submit">Lưu phiếu thu</button>
+      <button class="btn ghost" type="button" onclick="closeModal()">Hủy</button>
+    </form></div></div>`;
+}
+function saveReceipt(e,id){
+  e.preventDefault(); const f=new FormData(e.target), m=members.find(x=>x.id===id);
+  const amount=Number(f.get("amount"));
+  const code="PT-2027-"+String(payments.length+1).padStart(3,"0");
+  payments.push({code,memberId:id,amount,method:f.get("method"),date:new Date().toLocaleDateString("vi-VN"),by:currentUser.name,note:f.get("note")});
+  saveJSON("bn-demo-payments",payments);
+  if(paidOf(id)>=FEE){ m.dues="Đã đóng"; save(); }
+  sendMail(id,"Kế toán Hội","Phiếu thu hội phí "+code,"Hội đã nhận "+money(amount)+" hội phí năm 2027 của "+m.name+" ("+f.get("method")+"). Số phiếu: "+code+". Cảm ơn doanh nghiệp. (Thư giả lập)");
+  audit("Lập phiếu thu "+code+" cho "+m.name+" "+money(amount));
+  closeModal(); render(); toast("Đã lập phiếu thu "+code+" và gửi thư xác nhận cho doanh nghiệp (demo).");
+}
+function remindOne(id){
+  const m=members.find(x=>x.id===id), debt=FEE-Math.min(paidOf(id),FEE);
+  sendMail(id,"Kế toán Hội","Nhắc đóng hội phí năm 2027","Kính gửi "+m.name+", hội phí 2027 còn phải đóng "+money(debt)+", hạn 31/01/2027. Anh/chị vào mục Hội phí trên ứng dụng để xem chi tiết. (Thư giả lập)");
+  audit("Gửi nhắc đóng hội phí cho "+m.name); toast("Đã gửi thư nhắc đóng tới "+m.name+" (demo, hội viên thấy trong Hộp thư).");
+}
+function remindAll(){ scoped().filter(m=>paidOf(m.id)<FEE).forEach(m=>remindOne(m.id)); render(); }
+function exportDues(){
+  const rows=[["Ma","Doanh nghiep","Chi hoi","Phai thu","Da dong","Con no"],...scoped().map(m=>[m.id,m.name,m.chapter,FEE,Math.min(paidOf(m.id),FEE),FEE-Math.min(paidOf(m.id),FEE)])];
+  const csv="\ufeff"+rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(",")).join("\n");
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"})); a.download="bao-cao-thu-hoi-phi-demo.csv"; a.click();
+  audit("Xuất báo cáo thu hội phí"); toast("Đã xuất báo cáo thu (demo).");
+}
+function openExpense(){
+  document.getElementById("modal").innerHTML=`<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal">
+    <h3>Lập phiếu chi</h3><p style="color:var(--mut)">Phiếu chi gửi Chủ tịch Hội duyệt, người lập không tự duyệt.</p>
+    <form onsubmit="saveExpense(event)">
+      <div class="field"><label>Nội dung chi *</label><input name="title" required placeholder="Ví dụ: Thuê hội trường…"></div>
+      <div class="field"><label>Số tiền (đ) *</label><input name="amount" type="number" min="1" required></div>
+      <button class="btn" type="submit">Gửi duyệt</button>
+      <button class="btn ghost" type="button" onclick="closeModal()">Hủy</button>
+    </form></div></div>`;
+}
+function saveExpense(e){
+  e.preventDefault(); const f=new FormData(e.target);
+  expenses.push({code:"PC-"+String(expenses.length+1).padStart(3,"0"),title:f.get("title"),amount:Number(f.get("amount")),date:new Date().toLocaleDateString("vi-VN"),by:currentUser.name,status:"Chờ duyệt"});
+  saveJSON("bn-demo-expenses",expenses); audit("Lập phiếu chi "+f.get("title"));
+  closeModal(); render(); toast("Đã lập phiếu chi, chờ Chủ tịch Hội duyệt (demo).");
+}
+function approveExpense(i){
+  expenses[i].status="Đã duyệt"; saveJSON("bn-demo-expenses",expenses);
+  audit("Duyệt phiếu chi "+expenses[i].code+" "+money(expenses[i].amount));
+  render(); toast("Đã duyệt chi "+money(expenses[i].amount)+" (demo).");
+}
+
+VIEWS.notices = function(){
+  const myBox = currentUser.role==="hoivien" ? inbox.filter(x=>x.to===currentUser.scope)
+    : currentUser.role==="ketoan" ? inbox.filter(x=>x.to==="ketoan") : [];
+  return (myBox.length?`<div class="card"><h3>📬 Hộp thư của tôi (${myBox.filter(x=>!x.read).length} chưa đọc)</h3>
+    ${myBox.map(x=>`<div style="padding:10px 0;border-bottom:1px solid #edf1f7">
+      <b>${esc(x.title)}</b> ${x.read?"":'<span class="tag warn">Mới</span>'}<br>
+      <span style="color:var(--mut);font-size:13px">Từ: ${esc(x.from)} · ${esc(x.when)}</span>
+      <p style="margin:6px 0 0">${esc(x.body)}</p></div>`).join("")}
+    <button class="btn ghost" onclick="inbox.forEach(x=>x.read=true);saveJSON('bn-demo-inbox',inbox);render()">Đánh dấu đã đọc tất cả</button></div>`:"")
+  + NOTICES.map(n=>`<div class="card"><span class="tag blue">Thông báo · ${n.when}</span><h3 style="margin-top:9px">${n.t}</h3><p>${n.d}</p></div>`).join("")
+  + (can("notices.send")?`<div class="card"><h3>Gửi thông báo mới</h3><p>Phân phối đến toàn Hội, từng chi hội hoặc nhóm hội viên theo tiêu chí.</p><button class="btn" onclick="toast('Demo: soạn và gửi thông báo sẽ hoạt động ở bản thật')">+ Soạn thông báo</button></div>`:"");
+};
+
+const GUIDE = {
+chutich:[["Bảng điều khiển","1) Đăng nhập tài khoản Chủ tịch Hội. 2) Xem tổng hội viên, hội viên mới, tỷ lệ thu hội phí, biểu đồ theo chi hội. 3) Xem mục Việc cần xử lý để nắm hồ sơ chờ duyệt và khoản phí sắp đến hạn."],
+["Duyệt kết nạp","1) Vào Duyệt kết nạp. 2) Kiểm tra doanh nghiệp đăng ký, ngành, chi hội đề xuất. 3) Bấm Duyệt, cấp mã — hệ thống cấp mã hội viên, tạo tài khoản, gửi thư chào mừng. 4) Hồ sơ thiếu thì bấm Yêu cầu bổ sung."],
+["Hội phí & quỹ","1) Xem phải thu/đã thu/còn nợ và tồn quỹ. 2) Chủ tịch không lập phiếu thu (kế toán làm). 3) Phiếu chi chờ duyệt: kiểm tra nội dung, số tiền, người lập rồi bấm Duyệt chi."],
+["Tài khoản & phân quyền","1) Vào Tài khoản & phân quyền. 2) Khóa/mở tài khoản, đổi vai trò bằng ô chọn. 3) Ma trận quyền: tích/bỏ tích từng quyền cho từng vai trò, áp dụng ngay. 4) Chỉ cấp quyền vừa đủ cho công việc."],
+["Nhật ký hệ thống","Xem ai đăng nhập, duyệt kết nạp, lập phiếu thu, đổi quyền, khóa tài khoản — theo thời gian. Dùng khi cần kiểm tra trách nhiệm."]],
+vanphong:[["Quản lý hội viên","1) Vào Quản lý hội viên. 2) Thêm hội viên: điền tên (hệ thống cảnh báo trùng), ngành, chi hội, ảnh, Facebook/Website/TikTok/YouTube/Zalo/LinkedIn/Instagram/X. 3) Xuất Excel/CSV khi cần báo cáo."],
+["Duyệt kết nạp","Kiểm tra hồ sơ đăng ký, duyệt cấp mã hoặc yêu cầu bổ sung như hướng dẫn của Chủ tịch."],
+["Danh bạ","Tìm doanh nghiệp gõ không dấu, lọc ngành/chi hội/nhu cầu, bấm vào doanh nghiệp xem đầy đủ thông tin."],
+["Sự kiện & thông báo","Tạo sự kiện, theo dõi đăng ký, điểm danh bằng thẻ QR; soạn thông báo gửi toàn Hội hoặc từng chi hội."],
+["Hội phí","Xem tình hình thu để phối hợp nhắc đóng; lập phiếu thu là việc của kế toán."]],
+ketoan:[["Thu hội phí","1) Vào Hội phí & quỹ. 2) Xem 4 số: phải thu, đã thu, còn phải thu, tồn quỹ. 3) Doanh nghiệp còn nợ: bấm Lập phiếu thu, nhập số tiền (thu đủ hoặc một phần), chọn tiền mặt/chuyển khoản, lưu — hệ thống gửi thư xác nhận cho doanh nghiệp."],
+["Nhắc đóng","Bấm Nhắc đóng từng doanh nghiệp hoặc Nhắc đóng tất cả còn nợ — thư vào hộp thư của hội viên."],
+["Xác nhận chuyển khoản","Hội viên bấm Tôi đã chuyển khoản thì thư vào Hộp thư của kế toán (mục Thông báo & hộp thư). Kiểm tra tiền về rồi lập phiếu thu."],
+["Phiếu chi","Lập phiếu chi ghi nội dung và số tiền, gửi Chủ tịch duyệt; kế toán không tự duyệt khoản mình lập."],
+["Báo cáo","Bấm Xuất báo cáo thu để tải bảng phải thu/đã đóng/còn nợ theo doanh nghiệp."]],
+chihhoi:[["Phạm vi của tôi","Lãnh đạo chi hội chỉ thấy hội viên và hội phí của chi hội được giao (demo: Từ Sơn). Danh bạ vẫn xem được toàn Hội để kết nối."],
+["Theo dõi chi hội","Bảng điều khiển xem số hội viên, tỷ lệ đóng phí của chi hội; Quản lý hội viên xem danh sách chi hội mình."],
+["Hội phí","Xem doanh nghiệp chi hội mình đã đóng/chưa đóng để đôn đốc; lập phiếu thu là việc của kế toán Hội."],
+["Giao thương & sự kiện","Xem nhu cầu hợp tác, đăng ký sự kiện, nhận thông báo của Hội."]],
+hoivien:[["Hồ sơ doanh nghiệp","1) Vào Hồ sơ doanh nghiệp. 2) Bấm Cập nhật hồ sơ, ảnh và liên kết: dán đường dẫn ảnh, gắn Facebook/Website/TikTok/YouTube/Zalo/LinkedIn/Instagram/X — có nền tảng nào điền nền tảng đó. 3) Lưu, thông tin hiện trên danh bạ."],
+["Danh bạ & kết nối","Tìm doanh nghiệp không dấu, lọc ngành/chi hội/nhu cầu, bấm vào doanh nghiệp xem đầy đủ thông tin, gửi lời mời kết nối."],
+["Giao thương","Đăng nhu cầu mua/bán/tìm đối tác; xem nhu cầu của doanh nghiệp khác và bấm Kết nối."],
+["Hội phí","Xem phải đóng/đã đóng/còn nợ, hạn đóng; chuyển khoản xong bấm Tôi đã chuyển khoản; xem lịch sử phiếu thu."],
+["Thẻ QR & sự kiện","Mở Thẻ QR để xác minh tư cách và điểm danh; vào Sự kiện đăng ký tham dự."],
+["Hộp thư","Vào Thông báo & hộp thư để đọc thư chào mừng, nhắc đóng phí, phiếu thu của Hội."]],
+quantri:[["Tài khoản & phân quyền","Cấp/khóa tài khoản, gán vai trò và phạm vi, chỉnh ma trận quyền. Nguyên tắc: quyền tối thiểu, tách người lập và người duyệt."],
+["Nhật ký hệ thống","Theo dõi mọi thao tác quan trọng; kiểm tra định kỳ tài khoản không còn sử dụng để khóa."],
+["Vận hành","Sao lưu dữ liệu, kiểm tra đăng nhập, hỗ trợ người dùng quên mật khẩu (bản thật)."]]
+};
+VIEWS.guide = function(){
+  const order=[currentUser.role,...Object.keys(GUIDE).filter(r=>r!==currentUser.role)];
+  return `<div class="card"><h3>Hướng dẫn theo vai trò của anh/chị: ${ROLES[currentUser.role].label}</h3>
+  <p>Bấm từng mục để mở hướng dẫn chi tiết từng bước. Các vai trò khác ở phía dưới để tham khảo.</p></div>`
+  + order.map(r=>`<div class="card"><h3>${ROLES[r].label}${r===currentUser.role?" (vai trò của anh/chị)":""}</h3>
+    ${GUIDE[r].map(g=>`<details style="padding:9px 0;border-bottom:1px solid #edf1f7">
+      <summary style="cursor:pointer;font-weight:700;color:var(--navy)">${g[0]}</summary>
+      <p style="color:var(--mut);line-height:1.6;margin:8px 0 2px">${g[1]}</p></details>`).join("")}
+  </div>`).join("");
+};
+
 function companyList(list){
   if(!list.length) return `<div class="card empty">Không tìm thấy doanh nghiệp phù hợp.<br>Thử bỏ bớt bộ lọc hoặc gõ từ khóa ngắn hơn.</div>`;
   return `<div class="co-list">${list.map(m=>`
