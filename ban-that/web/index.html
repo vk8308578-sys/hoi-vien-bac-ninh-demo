@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hội viên Bắc Ninh — Bản thật thử nghiệm</title>
+<link rel="stylesheet" href="styles.css?v=1">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>body{font-family:system-ui,sans-serif;background:#F5F7FB;color:#12233d;margin:0}.wrap{max-width:980px;margin:0 auto;padding:20px}.card{background:#fff;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(15,45,82,.08)}input,select,textarea{width:100%;padding:10px;margin:6px 0 12px;border:1px solid #ccd6e4;border-radius:8px;box-sizing:border-box}button{background:#0F2D52;color:#fff;border:0;padding:10px 16px;border-radius:8px;cursor:pointer}button.gold{background:#C9A227;color:#12233d}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}.co img{width:100%;height:140px;object-fit:cover;border-radius:10px}.muted{color:#5b6b82;font-size:14px}.err{color:#b00020}</style>
+</head><body><div class="wrap">
+<h1>Hội viên Bắc Ninh</h1><p class="muted">Bản thật thử nghiệm (phương án A) — dữ liệu lưu trên máy chủ, đăng nhập bằng email + mật khẩu.</p>
+<div id="auth" class="card">
+<h2>Đăng nhập / Tạo tài khoản</h2>
+<label>Email</label><input id="email" type="email" autocomplete="email">
+<label>Mật khẩu</label><input id="password" type="password" autocomplete="current-password">
+<button onclick="signIn()">Đăng nhập</button> <button class="gold" onclick="signUp()">Tạo tài khoản mới</button>
+<p id="authmsg" class="err"></p>
+</div>
+<div id="app" style="display:none">
+<div class="card"><b id="who"></b> <span class="muted" id="role"></span> <button style="float:right" onclick="signOut()">Đăng xuất</button></div>
+<div class="card"><h2>Danh bạ hội viên</h2><div id="companies" class="grid"></div><p id="empty" class="muted"></p></div>
+<div class="card" id="addbox"><h2>Thêm doanh nghiệp</h2>
+<label>Tên doanh nghiệp</label><input id="c_name">
+<label>Người đại diện</label><input id="c_rep">
+<label>Điện thoại</label><input id="c_phone">
+<label>Email doanh nghiệp</label><input id="c_email">
+<label>Ngành nghề</label><input id="c_industry">
+<label>Giới thiệu</label><textarea id="c_desc"></textarea>
+<label>Ảnh bìa (đường dẫn ảnh)</label><input id="c_cover">
+<button onclick="addCompany()">Lưu doanh nghiệp</button><p id="addmsg" class="err"></p></div>
+<div class="card"><h2>Hội phí & phiếu thu</h2><div id="dues"></div></div>
+<div class="card"><h2>Hộp thư</h2><div id="inbox"></div></div>
+</div></div>
+<script>
+const sb = supabase.createClient('https://mzrzrmmdzkokkaumixah.supabase.co','sb_publishable_iGjakqHsR-BgYYMcTt_FRA_4LqOtFpx');
+const $=id=>document.getElementById(id);
+async function signUp(){const{data,error}=await sb.auth.signUp({email:$('email').value,password:$('password').value});$('authmsg').textContent=error?error.message:'Đã tạo tài khoản. Kiểm tra email để xác nhận (nếu hệ thống yêu cầu), rồi đăng nhập.';if(data.user)await ensureProfile(data.user);}
+async function signIn(){const{data,error}=await sb.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error){$('authmsg').textContent=error.message;return;}await ensureProfile(data.user);load();}
+async function signOut(){await sb.auth.signOut();location.reload();}
+async function ensureProfile(user){await sb.from('profiles').upsert({id:user.id,email:user.email},{onConflict:'id',ignoreDuplicates:true});}
+async function load(){
+ const{data:{user}}=await sb.auth.getUser(); if(!user)return;
+ $('auth').style.display='none';$('app').style.display='block';$('who').textContent=user.email;
+ const{data:prof}=await sb.from('profiles').select('*').eq('id',user.id).single();
+ const roles={chairman:'Chủ tịch Hội',office:'Văn phòng Hội',accountant:'Kế toán',chapter_lead:'Lãnh đạo chi hội',member:'Hội viên',admin:'Quản trị hệ thống'};
+ $('role').textContent='— Vai trò: '+(roles[prof?.role]||prof?.role||'chưa cấp');
+ const{data:cos,error}=await sb.from('companies').select('*,company_links(platform,url)').order('created_at');
+ $('empty').textContent=error?('Lỗi đọc dữ liệu: '+error.message):(cos.length?'':'Chưa có doanh nghiệp nào trong phạm vi của tài khoản này.');
+ $('companies').innerHTML=(cos||[]).map(c=>`<div class="card co">${c.cover_url?`<img src="${c.cover_url}">`:''}<h3>${c.name}</h3><p class="muted">${c.industry||''} · ${c.status||''}</p><p>${c.description||''}</p><p class="muted">${c.representative||''} ${c.phone||''}<br>${c.email||''}</p><p>${(c.company_links||[]).map(l=>`<a href="${l.url}" target="_blank">${l.platform}</a>`).join(' · ')}</p></div>`).join('');
+ const{data:dues}=await sb.from('dues').select('*,companies(name)').order('year',{ascending:false});
+ const{data:pays}=await sb.from('payments').select('*,companies(name)').order('created_at',{ascending:false}).limit(20);
+ $('dues').innerHTML='<p class="muted">Phải thu: '+((dues||[]).map(d=>`${d.companies?.name||''} ${d.year}: ${Number(d.amount).toLocaleString('vi-VN')} đ`).join('; ')||'chưa có')+'</p><p class="muted">Phiếu thu gần nhất: '+((pays||[]).map(p=>`${p.companies?.name||''}: ${Number(p.amount).toLocaleString('vi-VN')} đ (${p.method})`).join('; ')||'chưa có')+'</p>';
+ const{data:box}=await sb.from('inbox').select('*').order('created_at',{ascending:false}).limit(20);
+ $('inbox').innerHTML=(box||[]).map(m=>`<p><b>${m.subject}</b><br><span class="muted">${m.body}</span></p>`).join('')||'<p class="muted">Chưa có thư.</p>';
+}
+async function addCompany(){
+ const row={name:$('c_name').value,representative:$('c_rep').value,phone:$('c_phone').value,email:$('c_email').value,industry:$('c_industry').value,description:$('c_desc').value,cover_url:$('c_cover').value,status:'active'};
+ const{error}=await sb.from('companies').insert(row);
+ $('addmsg').textContent=error?('Không lưu được: '+error.message+' (tài khoản chưa có quyền sửa hồ sơ thì máy chủ chặn)'):''; if(!error)load();
+}
+sb.auth.getSession().then(({data})=>{if(data.session)load();});
+</script></body></html>
