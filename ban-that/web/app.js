@@ -28,6 +28,7 @@ const STATUS = {pending:"Chờ duyệt kết nạp",active:"Đang hoạt động
 
 let user=null, profile=null, myPerms=new Set(), matrix={};
 let companies=[], chapters=[], dues=[], payments=[], expenses=[], inbox=[], profiles=[], auditRows=[];
+let connections=[], connectionMode="controlled";
 let view="dashboard", duesYear=new Date().getFullYear();
 let filter={q:"",industry:"Tất cả",chapter:"Tất cả",need:"Tất cả"};
 
@@ -78,7 +79,7 @@ async function boot(){
 }
 async function loadAll(){
   const q=async(p)=>{const r=await p;if(r.error)console.warn(r.error.message);return r.data||[];};
-  const [perms,cos,chs,ds,ps,ex,ib,pr,au]=await Promise.all([
+  const [perms,cos,chs,ds,ps,ex,ib,pr,au,conns,settings]=await Promise.all([
     q(sb.from("role_permissions").select("*")),
     q(sb.from("companies").select("*,company_links(platform,url)").order("created_at")),
     q(sb.from("chapters").select("*").order("name")),
@@ -87,12 +88,17 @@ async function loadAll(){
     q(sb.from("expenses").select("*").order("created_at",{ascending:false})),
     q(sb.from("inbox").select("*").order("created_at",{ascending:false}).limit(100)),
     q(sb.from("profiles").select("*").order("created_at")),
-    q(sb.from("audit_log").select("*").order("created_at",{ascending:false}).limit(100))
+    q(sb.from("audit_log").select("*").order("created_at",{ascending:false}).limit(100)),
+    q(sb.from("connections").select("*").order("created_at",{ascending:false})),
+    q(sb.from("app_settings").select("*"))
   ]);
   matrix={}; Object.keys(ROLES).forEach(r=>matrix[r]={});
   perms.forEach(r=>{if(matrix[r.role])matrix[r.role][r.permission]=!!r.allowed;});
   myPerms=new Set(PERMS.map(x=>x[0]).filter(p=>matrix[profile.role]&&matrix[profile.role][p]));
   companies=cos;chapters=chs;dues=ds;payments=ps;expenses=ex;inbox=ib;profiles=pr;auditRows=au;
+  connections=conns;
+  const cm=settings.find(s=>s.key==="connection_mode");
+  connectionMode=(cm&&cm.value==="self")?"self":"controlled";
   const years=[...new Set(dues.map(d=>d.year))];
   if(years.length&&!years.includes(duesYear))duesYear=years[0];
 }
@@ -103,7 +109,7 @@ const NAV_GROUPS=[
   ["Tổng quan",[["dashboard","▦","Bảng điều khiển",null]]],
   ["Hội viên",[["directory","📒","Danh bạ","members.view"],["members","🏢","Quản lý hội viên","members.view"],
     ["chapters","🧭","Chi hội","members.view"],["approvals","✅","Duyệt kết nạp","members.approve"]]],
-  ["Vận hành",[["dues","🧾","Hội phí & quỹ","dues.view"],["inbox","🔔","Hộp thư",null],
+  ["Vận hành",[["dues","🧾","Hội phí & quỹ","dues.view"],["connections","🤝","Kết nối doanh nghiệp",null],["inbox","🔔","Hộp thư",null],
     ["events","📅","Sự kiện / Giao thương / Tin tức",null],["guide","📖","Hướng dẫn sử dụng",null]]],
   ["Hệ thống",[["accounts","👥","Tài khoản & phân quyền","accounts.manage"],["audit","📜","Nhật ký hệ thống","__audit__"]]]
 ];
@@ -147,7 +153,7 @@ function render(){
   if(!flat.some(n=>n[0]===view))view=flat[0][0];
   const titles={dashboard:"Bảng điều khiển",directory:"Danh bạ hội viên",members:"Quản lý hội viên",chapters:"Chi hội",
     approvals:"Duyệt kết nạp hội viên mới",dues:profile.role==="member"?"Hội phí của doanh nghiệp":"Hội phí, quỹ và thu chi",
-    inbox:"Hộp thư",events:"Sự kiện · Giao thương · Tin tức",guide:"Hướng dẫn sử dụng",
+    connections:"Kết nối doanh nghiệp",inbox:"Hộp thư",events:"Sự kiện · Giao thương · Tin tức",guide:"Hướng dẫn sử dụng",
     accounts:"Tài khoản & phân quyền",audit:"Nhật ký hệ thống"};
   const scope=profile.role==="chapter_lead"&&profile.chapter_id?("Chi hội "+chapterName(profile.chapter_id))
     :profile.role==="member"&&profile.company_id?companyName(profile.company_id):ROLES[profile.role].scope;
@@ -193,13 +199,14 @@ function filteredCompanies(){
 function companyList(list){
   if(!list.length)return `<div class="card empty">Chưa có doanh nghiệp nào trong phạm vi của tài khoản này, hoặc không khớp bộ lọc.</div>`;
   return `<div class="co-list">${list.map(c=>`
-  <button class="co-card" onclick="openCompany('${c.id}')">
+  <div class="co-card" style="cursor:pointer" onclick="openCompany('${c.id}')">
     ${companyCover(c)}
     <span class="co-body"><span class="logo b">${initials(c.name)}</span>
       <span class="co-info"><h4>${esc(c.name)}</h4>
-      <p>${esc(c.products||c.description||"")}<br>${esc(c.industry||"")} · Chi hội ${esc(chapterName(c.chapter_id))}</p>
-      ${statusTag(c.status)} ${c.needs?`<span class="tag blue">${esc(c.needs)}</span>`:""}</span>
-    </span></button>`).join("")}</div>`;
+      <p>${esc(c.products||c.description||"")}<br>${esc(c.industry||"")} · Chi hội ${esc(chapterName(c.chapter_id))}${c.company_size?" · Quy mô "+esc(c.company_size):""}</p>
+      ${statusTag(c.status)} ${c.needs?`<span class="tag blue">Nhu cầu: ${esc(c.needs)}</span>`:""}
+      <span style="display:block;margin-top:8px">${connectButton(c)}</span></span>
+    </span></div>`).join("")}</div>`;
 }
 function filterBar(){
   const industries=["Tất cả",...new Set(companies.map(c=>c.industry).filter(Boolean))];
@@ -212,6 +219,127 @@ function filterBar(){
   </div></div><div id="co-list">${companyList(filteredCompanies())}</div>`;
 }
 function renderList(){const el=document.getElementById("co-list");if(el)el.innerHTML=companyList(filteredCompanies());}
+
+
+/* ===== Ket noi doanh nghiep (2 phuong an) ===== */
+function isStaff(){return ["chairman","office","accountant","admin"].includes(profile.role);}
+function myCompanyId(){return profile.company_id||null;}
+function connBetween(otherId){
+  const me=myCompanyId(); if(!me||!otherId)return null;
+  return connections.find(x=>(x.from_company===me&&x.to_company===otherId)||(x.from_company===otherId&&x.to_company===me))||null;
+}
+function canSeeContact(c){
+  if(isStaff()||c.public_contact)return true;
+  if(myCompanyId()&&c.id===myCompanyId())return true;
+  const x=connBetween(c.id); return !!(x&&x.status==="accepted");
+}
+function connectButton(c){
+  const me=myCompanyId();
+  if(!me||c.id===me||c.status!=="active")return "";
+  const x=connBetween(c.id);
+  if(x&&x.status==="accepted")return `<span class="tag">🤝 Đã kết nối</span>`;
+  if(x&&x.status==="pending")return `<span class="tag warn">⏳ Đang chờ duyệt kết nối</span>`;
+  return `<button class="btn" onclick="event.stopPropagation();openConnect('${c.id}')">🤝 Kết nối</button>`;
+}
+function openConnect(id){
+  const c=companies.find(x=>x.id===id);if(!c)return;
+  document.getElementById("modal").innerHTML=`<div class="modal-bg" onclick="if(event.target===this)closeModal()">
+  <div class="modal"><h2>Kết nối với ${esc(c.name)}</h2>
+  <p style="color:var(--mut)">${connectionMode==="self"
+    ?"Phương án hiện tại: hội viên tự kết nối — gửi là kết nối ngay, hai bên xem được liên hệ của nhau."
+    :"Phương án hiện tại: Hội kiểm soát — yêu cầu gửi lên chờ Hội duyệt, duyệt xong hai bên xem được liên hệ của nhau."}</p>
+  <form onsubmit="sendConnection(event,'${c.id}')">
+    <div class="field"><label>Lời nhắn ngắn (năng lực / nhu cầu hợp tác)</label>
+    <textarea name="message" rows="3" placeholder="Ví dụ: Bên em cung cấp bao bì, muốn hợp tác với doanh nghiệp mình…"></textarea></div>
+    <button class="btn">Gửi yêu cầu kết nối</button>
+    <button class="btn ghost" type="button" onclick="closeModal()">Hủy</button>
+  </form></div></div>`;
+}
+async function sendConnection(e,toId){
+  e.preventDefault();const f=new FormData(e.target);
+  const status=connectionMode==="self"?"accepted":"pending";
+  const {error}=await sb.from("connections").insert(
+    {from_company:myCompanyId(),to_company:toId,requested_by:user.id,status,message:f.get("message")||null});
+  if(error){toast("Gửi yêu cầu kết nối không được: "+error.message);return;}
+  await sb.from("inbox").insert({to_company:toId,
+    subject:status==="accepted"?"Doanh nghiệp hội viên đã kết nối với bạn":"Yêu cầu kết nối doanh nghiệp mới",
+    body:companyName(myCompanyId())+(status==="accepted"?" đã kết nối với doanh nghiệp của bạn. Vào mục Kết nối doanh nghiệp để xem liên hệ.":" muốn kết nối với doanh nghiệp của bạn, đang chờ Hội duyệt.")+(f.get("message")?" Lời nhắn: "+f.get("message"):"")});
+  await audit(status==="accepted"?"Kết nối doanh nghiệp (tự kết nối)":"Gửi yêu cầu kết nối (chờ Hội duyệt)",
+    companyName(myCompanyId())+" → "+companyName(toId));
+  closeModal();toast(status==="accepted"?"Đã kết nối ngay":"Đã gửi yêu cầu, chờ Hội duyệt");await refresh();
+}
+async function decideConnection(id,ok){
+  const x=connections.find(v=>v.id===id);if(!x)return;
+  const {error}=await sb.from("connections").update({status:ok?"accepted":"rejected"}).eq("id",id);
+  if(error){toast("Duyệt kết nối không được: "+error.message);return;}
+  for(const cid of [x.from_company,x.to_company]){
+    await sb.from("inbox").insert({to_company:cid,
+      subject:ok?"Kết nối doanh nghiệp đã được duyệt":"Yêu cầu kết nối chưa được duyệt",
+      body:"Kết nối giữa "+companyName(x.from_company)+" và "+companyName(x.to_company)+(ok?" đã được duyệt. Vào mục Kết nối doanh nghiệp để xem liên hệ của nhau.":" chưa được duyệt lần này.")});
+  }
+  await audit(ok?"Duyệt kết nối doanh nghiệp":"Từ chối kết nối doanh nghiệp",
+    companyName(x.from_company)+" ↔ "+companyName(x.to_company));
+  toast(ok?"Đã duyệt kết nối":"Đã từ chối kết nối");await refresh();
+}
+async function setConnectionMode(mode){
+  const {error}=await sb.from("app_settings").upsert({key:"connection_mode",value:mode},{onConflict:"key"});
+  if(error){toast("Đổi phương án kết nối không được: "+error.message);await refresh();return;}
+  await audit("Đổi phương án kết nối",mode==="self"?"Hội viên tự kết nối":"Hội kiểm soát duyệt");
+  toast(mode==="self"?"Đã chuyển: hội viên tự kết nối":"Đã chuyển: Hội kiểm soát duyệt kết nối");
+  await refresh();
+}
+function connRow(x,actions){
+  const other=x.from_company===myCompanyId()?x.to_company:x.from_company;
+  const c=companies.find(v=>v.id===other);
+  const st={pending:'<span class="tag warn">Chờ duyệt</span>',accepted:'<span class="tag">Đã kết nối</span>',rejected:'<span class="tag bad">Đã từ chối</span>'}[x.status]||esc(x.status);
+  return `<div style="padding:10px 0;border-bottom:1px solid #edf1f7">
+    <b>${esc(companyName(x.from_company))} ↔ ${esc(companyName(x.to_company))}</b> ${st}
+    <br><small style="color:var(--mut)">${new Date(x.created_at).toLocaleString("vi-VN")}${x.message?" · "+esc(x.message):""}</small>
+    ${x.status==="accepted"&&c?`<br>Liên hệ: ${esc(c.representative||"—")} · ${esc(c.phone||"—")} · ${esc(c.email||"—")}`:""}
+    ${actions||""}</div>`;
+}
+function connectionsView(){
+  const canMode=["chairman","admin"].includes(profile.role);
+  const staff=isStaff();
+  const pending=connections.filter(x=>x.status==="pending");
+  const me=myCompanyId();
+  const mine=me?connections.filter(x=>x.from_company===me||x.to_company===me):[];
+  let h=`<div class="card"><h3>Phương án kết nối hiện tại: ${connectionMode==="self"?"Hội viên tự kết nối":"Hội kiểm soát duyệt"}</h3>
+  <p style="color:var(--mut)">${connectionMode==="self"
+    ?"Hội viên bấm Kết nối là hai doanh nghiệp kết nối ngay và xem được liên hệ của nhau."
+    :"Hội viên gửi yêu cầu, Hội duyệt xong hai doanh nghiệp mới xem được liên hệ của nhau."}</p>`;
+  if(canMode)h+=`<p><button class="btn ${connectionMode==="self"?"":"ghost"}" onclick="setConnectionMode('self')">1) Hội viên tự kết nối</button>
+    <button class="btn ${connectionMode==="controlled"?"":"ghost"}" onclick="setConnectionMode('controlled')">2) Hội kiểm soát duyệt</button></p>`;
+  h+=`</div>`;
+  if(staff&&connectionMode==="controlled"){
+    h+=`<div class="card"><h3>Yêu cầu kết nối chờ Hội duyệt (${pending.length})</h3>
+    ${pending.length?pending.map(x=>connRow(x,` <button class="btn" onclick="decideConnection('${x.id}',true)">Duyệt kết nối</button>
+      <button class="btn ghost" onclick="decideConnection('${x.id}',false)">Từ chối</button>`)).join("")
+      :'<p class="empty">Không có yêu cầu nào chờ duyệt.</p>'}</div>`;
+  }
+  if(me){
+    const sent=mine.filter(x=>x.from_company===me), received=mine.filter(x=>x.to_company===me);
+    const accepted=mine.filter(x=>x.status==="accepted");
+    h+=`<div class="card"><h3>Đã kết nối (${accepted.length})</h3>
+      ${accepted.length?accepted.map(x=>connRow(x)).join(""):'<p class="empty">Chưa kết nối doanh nghiệp nào. Vào Danh bạ xem năng lực các doanh nghiệp rồi bấm Kết nối.</p>'}</div>
+    <div class="card"><h3>Yêu cầu đã gửi (${sent.length})</h3>
+      ${sent.length?sent.map(x=>connRow(x)).join(""):'<p class="empty">Chưa gửi yêu cầu nào.</p>'}</div>
+    <div class="card"><h3>Yêu cầu đã nhận (${received.length})</h3>
+      ${received.length?received.map(x=>connRow(x,
+        x.status==="pending"&&connectionMode==="self"
+        ?` <button class="btn" onclick="decideConnection('${x.id}',true)">Chấp nhận</button>
+           <button class="btn ghost" onclick="decideConnection('${x.id}',false)">Từ chối</button>`
+        :x.status==="pending"?'<br><small style="color:var(--mut)">Đang chờ Hội duyệt theo phương án Hội kiểm soát.</small>':"")).join("")
+      :'<p class="empty">Chưa nhận yêu cầu nào.</p>'}</div>`;
+  }else if(!staff){
+    h+=`<div class="card"><p>Tài khoản chưa được gán doanh nghiệp nên chưa kết nối được. Liên hệ Văn phòng Hội để gán doanh nghiệp cho tài khoản.</p></div>`;
+  }
+  if(staff){
+    h+=`<div class="card"><h3>Tất cả kết nối trong phạm vi (${connections.length})</h3>
+    ${connections.length?connections.map(x=>connRow(x)).join(""):'<p class="empty">Chưa có kết nối nào.</p>'}</div>`;
+  }
+  return h;
+}
 
 const VIEWS={
 dashboard(){
@@ -261,6 +389,7 @@ approvals(){
     <button class="btn ghost" onclick="openCompany('${c.id}')">Xem hồ sơ</button></p>`).join("")
     :'<p class="empty">Không có hồ sơ chờ duyệt.</p>'}</div>`;
 },
+connections:connectionsView,
 dues:duesView,
 inbox(){
   return `<div class="card"><h3>Hộp thư (${inbox.length})</h3>
@@ -297,9 +426,10 @@ function openCompany(id){
     ${c.description?`<p>${esc(c.description)}</p>`:""}
     ${socialLinks(c)}
     <div class="tablewrap"><table>
-      <tr><th>Người đại diện</th><td>${esc(c.representative||"—")}</td></tr>
+      ${canSeeContact(c)?`<tr><th>Người đại diện</th><td>${esc(c.representative||"—")}</td></tr>
       <tr><th>Điện thoại</th><td>${esc(c.phone||"—")}</td></tr>
-      <tr><th>Email</th><td>${esc(c.email||"—")}</td></tr>
+      <tr><th>Email</th><td>${esc(c.email||"—")}</td></tr>`
+      :`<tr><th>Liên hệ</th><td>🔒 Kết nối để xem liên hệ (người đại diện, điện thoại, email)</td></tr>`}
       <tr><th>Địa chỉ</th><td>${esc(c.address||"—")}</td></tr>
       <tr><th>Ngành nghề</th><td>${esc(c.industry||"—")}</td></tr>
       <tr><th>Sản phẩm / dịch vụ</th><td>${esc(c.products||"—")}</td></tr>
@@ -309,7 +439,7 @@ function openCompany(id){
       <tr><th>Năm gia nhập</th><td>${esc(c.join_year||"—")}</td></tr>
       <tr><th>Nhu cầu kết nối</th><td>${esc(c.needs||"—")}</td></tr>
     </table></div>
-    <p>${can("members.edit")?`<button class="btn" onclick="openCompanyForm('${c.id}')">Sửa hồ sơ</button> `:""}
+    <p>${connectButton(c)} ${can("members.edit")?`<button class="btn" onclick="openCompanyForm('${c.id}')">Sửa hồ sơ</button> `:""}
     <button class="btn ghost" onclick="closeModal()">Đóng</button></p>
   </div></div>`;
 }
@@ -641,7 +771,8 @@ async function togglePerm(role,perm,on){
 
 /* ===== Huong dan su dung theo vai tro (tu GUIDE demo, doi ten vai tro) ===== */
 const GUIDE={
-chairman:[["Bảng điều khiển","1) Đăng nhập tài khoản Chủ tịch Hội. 2) Xem tổng doanh nghiệp, hồ sơ chờ duyệt, đã thu/phải thu hội phí. 3) Phiếu chi chờ duyệt nằm ở mục Hội phí & quỹ."],
+chairman:[["Phương án kết nối doanh nghiệp","Vào Kết nối doanh nghiệp chọn: 1) Hội viên tự kết nối, hoặc 2) Hội kiểm soát duyệt — khi kiểm soát, duyệt/từ chối từng yêu cầu chờ tại mục đó."],
+["Bảng điều khiển","1) Đăng nhập tài khoản Chủ tịch Hội. 2) Xem tổng doanh nghiệp, hồ sơ chờ duyệt, đã thu/phải thu hội phí. 3) Phiếu chi chờ duyệt nằm ở mục Hội phí & quỹ."],
 ["Duyệt kết nạp","1) Vào Duyệt kết nạp. 2) Kiểm tra doanh nghiệp đăng ký, ngành, chi hội. 3) Bấm Duyệt kết nạp — hệ thống chuyển trạng thái Đang hoạt động và gửi thư chào mừng vào hộp thư doanh nghiệp."],
 ["Hội phí & quỹ","1) Xem phải thu/đã thu/còn nợ và tồn quỹ. 2) Chủ tịch không lập phiếu thu (kế toán làm). 3) Phiếu chi chờ duyệt: kiểm tra nội dung, số tiền, người lập rồi bấm Duyệt chi."],
 ["Tài khoản & phân quyền","1) Vào Tài khoản & phân quyền. 2) Khóa/mở tài khoản, đổi vai trò, gán doanh nghiệp/chi hội. 3) Ma trận quyền: tích/bỏ tích từng quyền cho từng vai trò, lưu vào cơ sở dữ liệu và áp dụng ngay. 4) Chỉ cấp quyền vừa đủ."],
@@ -662,10 +793,12 @@ chapter_lead:[["Phạm vi của tôi","Lãnh đạo chi hội chỉ thấy doanh
 ["Hội phí","Xem doanh nghiệp chi hội mình đã đóng/chưa đóng để đôn đốc; lập phiếu thu là việc của kế toán Hội."],
 ["Danh bạ","Tìm và xem hồ sơ doanh nghiệp trong phạm vi chi hội."]],
 member:[["Hồ sơ doanh nghiệp","Tài khoản hội viên được gán một doanh nghiệp; xem hồ sơ của mình trong Danh bạ. Muốn sửa ảnh/liên kết, liên hệ Văn phòng Hội nếu chưa được cấp quyền sửa."],
-["Danh bạ & kết nối","Tìm doanh nghiệp không dấu, lọc ngành/chi hội/nhu cầu, bấm vào doanh nghiệp xem đầy đủ thông tin và liên kết nền tảng."],
+["Danh bạ & năng lực doanh nghiệp","Danh bạ hiện tất cả doanh nghiệp đang hoạt động: ngành, sản phẩm/dịch vụ, giới thiệu, quy mô, chi hội, nhu cầu kết nối — xem năng lực của nhau trước khi kết nối. Tìm gõ không dấu, lọc ngành/chi hội/nhu cầu. Điện thoại/email người đại diện chỉ hiện khi doanh nghiệp công khai hoặc hai bên đã kết nối."],
+["Kết nối doanh nghiệp","1) Thấy doanh nghiệp phù hợp, bấm Kết nối trên thẻ hoặc trong chi tiết, ghi lời nhắn ngắn về nhu cầu hợp tác. 2) Nếu Hội để phương án tự kết nối: kết nối ngay, xem được liên hệ của nhau. 3) Nếu Hội kiểm soát: yêu cầu chờ Hội duyệt, duyệt xong có thư trong hộp thư và xem được liên hệ. 4) Mục Kết nối doanh nghiệp xem yêu cầu đã gửi/đã nhận và danh sách đã kết nối kèm liên hệ."],
 ["Hội phí","Xem phải đóng/đã đóng/còn nợ theo năm; chuyển khoản xong bấm Tôi đã chuyển khoản; xem lịch sử phiếu thu."],
 ["Hộp thư","Đọc thư chào mừng, nhắc đóng phí, phiếu thu của Hội."]],
-admin:[["Tài khoản & phân quyền","Cấp/khóa tài khoản, gán vai trò và phạm vi (doanh nghiệp/chi hội), chỉnh ma trận quyền. Nguyên tắc: quyền tối thiểu, tách người lập và người duyệt."],
+admin:[["Phương án kết nối doanh nghiệp","Vào Kết nối doanh nghiệp chọn 1 trong 2 phương án: 1) Hội viên tự kết nối — bấm là kết nối ngay; 2) Hội kiểm soát duyệt — yêu cầu chờ Hội duyệt tại cùng mục đó, duyệt/từ chối từng yêu cầu. Đổi phương án và duyệt đều ghi nhật ký, thư báo vào hộp thư hai doanh nghiệp."],
+["Tài khoản & phân quyền","Cấp/khóa tài khoản, gán vai trò và phạm vi (doanh nghiệp/chi hội), chỉnh ma trận quyền. Nguyên tắc: quyền tối thiểu, tách người lập và người duyệt."],
 ["Nhật ký hệ thống","Theo dõi thao tác quan trọng; khóa tài khoản không còn sử dụng."],
 ["Vận hành","Kiểm tra đăng nhập, hỗ trợ quên mật khẩu qua email xác nhận của Supabase; sao lưu theo gói dịch vụ."]]
 };
