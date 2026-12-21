@@ -138,3 +138,37 @@ form input,form select,form textarea{width:100%;padding:12px 14px;border:1px sol
 .co-body{display:flex;gap:13px;align-items:flex-start}
 .co-info{flex:1;min-width:0}
 .co-card .cover{height:150px}
+
+/* Do de doc + menu dien thoai + media (21/12/2026) */
+:root{--mut:#43536b;--line:#c3d0e2}
+.nav-group{font-size:12px;color:#c7d7ee;letter-spacing:.07em;margin:14px 2px 5px}
+.side nav a{font-size:14.5px;padding:8px 2px}
+.navic{display:inline-flex;width:20px;height:20px;flex:none;vertical-align:-4px}
+.navic svg{width:20px;height:20px}
+.badge{display:inline-flex;min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:#c0392b;color:#fff;font-size:12px;font-weight:800;align-items:center;justify-content:center;vertical-align:2px}
+.tag{font-size:12.5px;padding:4px 11px}
+.tag.warn{background:#fbe3ae;color:#6e4a00}
+form input,form select,form textarea,.filters input,.filters select{border:1.5px solid #9fb2cc}
+form input:focus,form select:focus,form textarea:focus{border-color:var(--navy2);outline:2px solid rgba(22,64,111,.25)}
+.btn.danger{background:#b3261e;color:#fff}
+.btn.danger-text{color:#b3261e;border-color:#e5b4b0}
+.logo img{width:100%;height:100%;object-fit:contain;border-radius:14px;background:#fff}
+.video-box{margin:14px 0;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:16/9}
+.video-box iframe,.video-box video{width:100%;height:100%;border:0;display:block}
+.mail.unread{background:#fffaf0;border-left:4px solid var(--gold);padding-left:10px!important}
+.login-mark{width:52px;height:52px;border-radius:16px;background:rgba(201,162,39,.18);border:1.5px solid rgba(201,162,39,.7);color:var(--gold);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;margin:0 auto 10px}
+.co-list{grid-template-columns:repeat(auto-fill,minmax(min(315px,100%),1fr))}
+.moresheet-bg{position:fixed;inset:0;background:rgba(10,22,40,.5);z-index:45;display:flex;align-items:flex-end}
+.moresheet{background:#fff;width:100%;max-height:78vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom))}
+.moresheet h3{margin:0 0 8px;color:var(--navy)}
+.moresheet a{display:flex;gap:12px;align-items:center;padding:13px 6px;border-bottom:1px solid #e3e9f2;color:var(--ink);font-size:16px;font-weight:600}
+.moresheet a.on{color:var(--navy);font-weight:800}
+@media(max-width:860px){
+ .bottomnav{padding:8px 2px calc(8px + env(safe-area-inset-bottom))}
+ .bottomnav a{font-size:12.5px;font-weight:700;color:#33465f;line-height:1.25}
+ .bottomnav a .ic{display:block;font-size:0;margin-bottom:3px;position:relative}
+ .bottomnav a .ic .navic{width:24px;height:24px}
+ .bottomnav a .ic .navic svg{width:24px;height:24px}
+ .bottomnav a .badge{position:absolute;top:-6px;margin-left:2px}
+ .bottomnav a.on{color:var(--navy)}
+}

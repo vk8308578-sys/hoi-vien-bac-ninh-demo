@@ -28,8 +28,10 @@ const STATUS = {pending:"Chờ duyệt kết nạp",active:"Đang hoạt động
 
 let user=null, profile=null, myPerms=new Set(), matrix={};
 let companies=[], chapters=[], dues=[], payments=[], expenses=[], inbox=[], profiles=[], auditRows=[];
-let connections=[], connectionMode="controlled";
+let connections=[], connectionMode="controlled", events=[], moreOpen=false, recoveryMode=false;
 let view="dashboard", duesYear=new Date().getFullYear();
+const ICONS={dashboard:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',directory:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>',members:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg>',chapters:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5z"/></svg>',approvals:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>',dues:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6"/></svg>',connections:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m11 17 2 2a4 4 0 0 0 5.7 0l3-3a4 4 0 1 0-5.7-5.7L14 12M13 7l-2-2a4 4 0 0 0-5.7 0l-3 3a4 4 0 1 0 5.7 5.7L10 12"/></svg>',inbox:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8M10.3 21a2 2 0 0 0 3.4 0"/></svg>',events:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',guide:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>',accounts:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.3 3.1-5 7-5s7 1.7 7 5M17 5a3.5 3.5 0 0 1 0 6.6M22 20c0-2.6-1.9-4.2-4.5-4.8"/></svg>',audit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg>',more:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>'};
+function icon(k){return `<span class="navic">${ICONS[k]||""}</span>`;}
 let filter={q:"",industry:"Tất cả",chapter:"Tất cả",need:"Tất cả"};
 
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
@@ -64,8 +66,36 @@ async function signUp(e){
   toast("Đã tạo tài khoản. Kiểm tra email để xác nhận (nếu hệ thống yêu cầu), rồi đăng nhập. Vai trò mặc định: Hội viên — quản trị sẽ cấp quyền.");
 }
 async function signOut(){ await audit("Đăng xuất"); await sb.auth.signOut(); location.reload(); }
+async function forgotPassword(){
+  const email=(document.querySelector('form[onsubmit^="signIn"] input[name=email]')||{}).value||"";
+  if(!email){toast("Nhập email ở ô đăng nhập trước, rồi bấm Quên mật khẩu.");return;}
+  const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.href.split("#")[0]});
+  toast(error?("Gửi thư đặt lại mật khẩu không được: "+error.message)
+    :"Đã gửi thư đặt lại mật khẩu tới "+email+". Mở email, bấm link để đặt mật khẩu mới.");
+}
+async function setNewPassword(e){
+  e.preventDefault();const f=new FormData(e.target);
+  if(f.get("password")!==f.get("password2")){toast("Hai mật khẩu chưa khớp.");return;}
+  const {error}=await sb.auth.updateUser({password:f.get("password")});
+  if(error){toast("Đặt mật khẩu mới không được: "+error.message);return;}
+  recoveryMode=false;history.replaceState(null,"",location.pathname);
+  toast("Đã đặt mật khẩu mới, đang vào ứng dụng.");await boot();
+}
+let joinSent=false;
+async function joinAssociation(e){
+  e.preventDefault();if(joinSent){toast("Hồ sơ đã gửi, vui lòng chờ Hội duyệt, không gửi trùng.");return;}
+  const f=new FormData(e.target);
+  const row={name:f.get("name"),representative:f.get("representative"),phone:f.get("phone"),
+    email:f.get("email"),industry:f.get("industry")||null,description:f.get("description")||null,status:"pending"};
+  const {error}=await sb.from("companies").insert(row);
+  if(error){toast("Gửi hồ sơ xin vào Hội không được: "+error.message);return;}
+  joinSent=true;e.target.reset();
+  toast("Đã gửi hồ sơ xin vào Hội. Hội duyệt xong sẽ liên hệ; anh/chị tạo tài khoản bằng email đã đăng ký để vào ứng dụng.");
+}
+sb.auth.onAuthStateChange((event)=>{if(event==="PASSWORD_RECOVERY"){recoveryMode=true;render();}});
 
 async function boot(){
+  if(location.hash.includes("type=recovery"))recoveryMode=true;
   const {data:{session}}=await sb.auth.getSession();
   if(!session){render();return;}
   user=session.user;
@@ -79,7 +109,7 @@ async function boot(){
 }
 async function loadAll(){
   const q=async(p)=>{const r=await p;if(r.error)console.warn(r.error.message);return r.data||[];};
-  const [perms,cos,chs,ds,ps,ex,ib,pr,au,conns,settings]=await Promise.all([
+  const [perms,cos,chs,ds,ps,ex,ib,pr,au,conns,settings,evs]=await Promise.all([
     q(sb.from("role_permissions").select("*")),
     q(sb.from("companies").select("*,company_links(platform,url)").order("created_at")),
     q(sb.from("chapters").select("*").order("name")),
@@ -90,13 +120,14 @@ async function loadAll(){
     q(sb.from("profiles").select("*").order("created_at")),
     q(sb.from("audit_log").select("*").order("created_at",{ascending:false}).limit(100)),
     q(sb.from("connections").select("*").order("created_at",{ascending:false})),
-    q(sb.from("app_settings").select("*"))
+    q(sb.from("app_settings").select("*")),
+    q(sb.from("events").select("*").order("starts_at",{ascending:true}))
   ]);
   matrix={}; Object.keys(ROLES).forEach(r=>matrix[r]={});
   perms.forEach(r=>{if(matrix[r.role])matrix[r.role][r.permission]=!!r.allowed;});
   myPerms=new Set(PERMS.map(x=>x[0]).filter(p=>matrix[profile.role]&&matrix[profile.role][p]));
   companies=cos;chapters=chs;dues=ds;payments=ps;expenses=ex;inbox=ib;profiles=pr;auditRows=au;
-  connections=conns;
+  connections=conns;events=evs;
   const cm=settings.find(s=>s.key==="connection_mode");
   connectionMode=(cm&&cm.value==="self")?"self":"controlled";
   const years=[...new Set(dues.map(d=>d.year))];
@@ -106,12 +137,12 @@ async function refresh(){await loadAll();render();}
 
 /* ===== Dieu huong theo quyen ===== */
 const NAV_GROUPS=[
-  ["Tổng quan",[["dashboard","▦","Bảng điều khiển",null]]],
-  ["Hội viên",[["directory","📒","Danh bạ","members.view"],["members","🏢","Quản lý hội viên","members.view"],
-    ["chapters","🧭","Chi hội","members.view"],["approvals","✅","Duyệt kết nạp","members.approve"]]],
-  ["Vận hành",[["dues","🧾","Hội phí & quỹ","dues.view"],["connections","🤝","Kết nối doanh nghiệp",null],["inbox","🔔","Hộp thư",null],
-    ["events","📅","Sự kiện / Giao thương / Tin tức",null],["guide","📖","Hướng dẫn sử dụng",null]]],
-  ["Hệ thống",[["accounts","👥","Tài khoản & phân quyền","accounts.manage"],["audit","📜","Nhật ký hệ thống","__audit__"]]]
+  ["Tổng quan",[["dashboard","dashboard","Bảng điều khiển",null]]],
+  ["Hội viên",[["directory","directory","Danh bạ","members.view"],["members","members","Quản lý hội viên","members.view"],
+    ["chapters","chapters","Chi hội","members.view"],["approvals","approvals","Duyệt kết nạp","members.approve"]]],
+  ["Vận hành",[["dues","dues","Hội phí & quỹ","dues.view"],["connections","connections","Kết nối doanh nghiệp",null],["inbox","inbox","Hộp thư",null],
+    ["events","events","Sự kiện / Giao thương / Tin tức",null],["guide","guide","Hướng dẫn sử dụng",null]]],
+  ["Hệ thống",[["accounts","accounts","Tài khoản & phân quyền","accounts.manage"],["audit","audit","Nhật ký hệ thống","__audit__"]]]
 ];
 function navAllowed(perm){
   if(!perm)return true;
@@ -119,17 +150,42 @@ function navAllowed(perm){
   return can(perm);
 }
 function visibleNav(){return NAV_GROUPS.map(g=>[g[0],g[1].filter(n=>navAllowed(n[3]))]).filter(g=>g[1].length);}
-function go(v){
+function toggleMore(){moreOpen=!moreOpen;render();}
+function go(v){moreOpen=false;
   const item=NAV_GROUPS.flatMap(g=>g[1]).find(n=>n[0]===v);
   if(item&&!navAllowed(item[3])){toast("Tài khoản chưa được cấp quyền vào mục này.");return;}
   view=v;render();window.scrollTo(0,0);
 }
 
+function bottomNav(flat){
+  const want=["dashboard","directory","dues","inbox"];
+  const primary=want.map(v=>flat.find(n=>n[0]===v)).filter(Boolean);
+  const rest=flat.filter(n=>!primary.includes(n));
+  const item=n=>`<a href="#" class="${view===n[0]?"on":""}" onclick="go('${n[0]}');return false"><span class="ic">${icon(n[1])}${n[0]==="inbox"&&inbox.some(m=>!m.is_read)?`<span class="badge">${inbox.filter(m=>!m.is_read).length}</span>`:""}</span>${n[2].replace(" & quỹ","")}</a>`;
+  const sheet=moreOpen?`<div class="moresheet-bg" onclick="toggleMore()"><div class="moresheet" onclick="event.stopPropagation()">
+    <h3>Tất cả mục</h3>
+    ${rest.map(n=>`<a href="#" class="${view===n[0]?"on":""}" onclick="go('${n[0]}');return false">${icon(n[1])} ${n[2]}</a>`).join("")}
+    <a href="#" onclick="signOut();return false">${icon("audit")} Đăng xuất (${esc(profile.email)})</a>
+  </div></div>`:"";
+  return sheet+`<nav class="bottomnav">${primary.map(item).join("")}<a href="#" class="${moreOpen||rest.some(n=>n[0]===view)?"on":""}" onclick="toggleMore();return false"><span class="ic">${icon("more")}</span>Thêm</a></nav>`;
+}
 function render(){
   const app=document.getElementById("app");
+  if(recoveryMode){
+    app.innerHTML=`<div class="login-wrap"><div class="login-card">
+      <div class="org" style="text-align:center"><div class="mark login-mark">BN</div>
+      <b style="font-size:20px">Hội Doanh nghiệp Bắc Ninh</b></div>
+      <h2 style="margin:20px 0 4px">Đặt mật khẩu mới</h2>
+      <form onsubmit="setNewPassword(event)">
+        <div class="field"><label>Mật khẩu mới</label><input name="password" type="password" required minlength="6" autocomplete="new-password"></div>
+        <div class="field"><label>Nhập lại mật khẩu mới</label><input name="password2" type="password" required minlength="6" autocomplete="new-password"></div>
+        <button class="btn" style="width:100%">Lưu mật khẩu mới</button>
+      </form></div></div>`;
+    return;
+  }
   if(!user||!profile){
     app.innerHTML=`<div class="login-wrap"><div class="login-card">
-      <div class="org" style="text-align:center"><div class="mark" style="margin:0 auto 10px">BN</div>
+      <div class="org" style="text-align:center"><div class="mark login-mark">BN</div>
       <b style="font-size:20px">Hội Doanh nghiệp Bắc Ninh</b><br>
       <span style="color:var(--mut);font-size:13px">Bản thật thử nghiệm · dữ liệu trên máy chủ</span></div>
       <h2 style="margin:20px 0 4px">Đăng nhập</h2>
@@ -138,6 +194,7 @@ function render(){
         <div class="field"><label>Email</label><input name="email" type="email" required autocomplete="email"></div>
         <div class="field"><label>Mật khẩu</label><input name="password" type="password" required autocomplete="current-password"></div>
         <button class="btn" style="width:100%">Đăng nhập</button>
+        <p style="text-align:center;margin:10px 0 0"><a href="#" onclick="forgotPassword();return false">Quên mật khẩu?</a></p>
       </form>
       <h3 style="margin:22px 0 4px">Chưa có tài khoản?</h3>
       <form onsubmit="signUp(event)">
@@ -146,6 +203,17 @@ function render(){
         <button class="btn ghost" style="width:100%">Tạo tài khoản mới</button>
       </form>
       <p style="color:var(--mut);font-size:12.5px;margin-top:14px">Tài khoản mới mặc định vai trò Hội viên; Chủ tịch/Quản trị cấp vai trò và phạm vi trong mục Tài khoản &amp; phân quyền.</p>
+      <h3 style="margin:22px 0 4px">Doanh nghiệp chưa là hội viên?</h3>
+      <p style="color:var(--mut);font-size:13.5px">Đăng ký xin vào Hội — hồ sơ gửi tới Hội chờ duyệt kết nạp.</p>
+      <form onsubmit="joinAssociation(event)">
+        <div class="field"><label>Tên doanh nghiệp *</label><input name="name" required></div>
+        <div class="field"><label>Người đại diện *</label><input name="representative" required></div>
+        <div class="field"><label>Điện thoại *</label><input name="phone" required></div>
+        <div class="field"><label>Email doanh nghiệp *</label><input name="email" type="email" required></div>
+        <div class="field"><label>Ngành nghề</label><input name="industry"></div>
+        <div class="field"><label>Giới thiệu ngắn</label><textarea name="description" rows="2"></textarea></div>
+        <button class="btn navy" style="width:100%">Gửi hồ sơ xin vào Hội</button>
+      </form>
     </div></div>`;
     return;
   }
@@ -160,7 +228,7 @@ function render(){
   app.innerHTML=`<div class="layout">
     <aside class="side">
       <div class="org"><div class="mark">BN</div><b>Hội Doanh nghiệp<br>Bắc Ninh</b><span>Bản thật thử nghiệm</span></div>
-      <nav>${groups.map(g=>`<div class="nav-group">${g[0]}</div>`+g[1].map(n=>`<a href="#" class="${view===n[0]?"on":""}" onclick="go('${n[0]}');return false">${n[1]} ${n[2]}</a>`).join("")).join("")}</nav>
+      <nav>${groups.map(g=>`<div class="nav-group">${g[0]}</div>`+g[1].map(n=>`<a href="#" class="${view===n[0]?"on":""}" onclick="go('${n[0]}');return false">${icon(n[1])} ${n[2]}${n[0]==="inbox"&&inbox.some(m=>!m.is_read)?` <span class="badge">${inbox.filter(m=>!m.is_read).length}</span>`:""}</a>`).join("")).join("")}</nav>
       <div class="user-card"><span class="avatar">${initials(profile.full_name||profile.email)}</span>
         <span style="flex:1;min-width:0"><b>${esc(profile.full_name||profile.email)}</b><br>
         <small>${ROLES[profile.role].label}<br>Phạm vi: ${esc(scope)}</small></span></div>
@@ -172,7 +240,7 @@ function render(){
         <span class="tag blue">${esc(profile.email)}</span></div>
       ${VIEWS[view]()}
     </main></div>
-  <nav class="bottomnav">${flat.slice(0,5).map(n=>`<a href="#" class="${view===n[0]?"on":""}" onclick="go('${n[0]}');return false"><span class="ic">${n[1]}</span>${n[2]}</a>`).join("")}</nav>`;
+${bottomNav(flat)}`;
 }
 
 /* ===== Danh ba / doanh nghiep ===== */
@@ -184,6 +252,30 @@ function socialLinks(c){
 function companyCover(c,big){
   if(c.cover_url)return `<div class="cover ${big?"big":""}"><img src="${esc(c.cover_url)}" alt="Ảnh ${esc(c.name)}"></div>`;
   return `<div class="cover ${big?"big":""} grad-b"><span>${initials(c.name)}</span><small>Chưa có ảnh doanh nghiệp</small></div>`;
+}
+function companyLogo(c){
+  return c.logo_url?`<span class="logo"><img src="${esc(c.logo_url)}" alt="Logo ${esc(c.name)}"></span>`
+    :`<span class="logo b">${initials(c.name)}</span>`;
+}
+function videoEmbed(c){
+  const url=(c.video_url||"").trim(); if(!url)return "";
+  let m=url.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/);
+  if(m)return `<div class="video-box"><iframe src="https://www.youtube.com/embed/${m[1]}" allowfullscreen loading="lazy" title="Video giới thiệu ${esc(c.name)}"></iframe></div>`;
+  if(/\.(mp4|webm|mov)(\?|$)/i.test(url)||url.includes("/storage/v1/object/public/"))
+    return `<div class="video-box"><video controls preload="metadata" src="${esc(url)}"></video></div>`;
+  return `<p><a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">▶ Mở video giới thiệu doanh nghiệp</a></p>`;
+}
+async function uploadMedia(file,kind){
+  if(!file||!file.size)return null;
+  const ext=(file.name.split(".").pop()||"bin").toLowerCase().replace(/[^a-z0-9]/g,"");
+  const path=kind+"/"+Date.now()+"-"+Math.random().toString(36).slice(2,8)+"."+ext;
+  const {error}=await sb.storage.from("company-media").upload(path,file,{upsert:false});
+  if(error)throw new Error("Tải "+kind+" lên không được: "+error.message);
+  return sb.storage.from("company-media").getPublicUrl(path).data.publicUrl;
+}
+function previewFile(input,imgId){
+  const f=input.files&&input.files[0];const img=document.getElementById(imgId);
+  if(f&&img){img.src=URL.createObjectURL(f);img.style.display="block";}
 }
 function statusTag(s){return `<span class="tag ${s==="active"?"":s==="pending"?"warn":"bad"}">${esc(STATUS[s]||s)}</span>`;}
 function filteredCompanies(){
@@ -201,7 +293,7 @@ function companyList(list){
   return `<div class="co-list">${list.map(c=>`
   <div class="co-card" style="cursor:pointer" onclick="openCompany('${c.id}')">
     ${companyCover(c)}
-    <span class="co-body"><span class="logo b">${initials(c.name)}</span>
+    <span class="co-body">${companyLogo(c)}
       <span class="co-info"><h4>${esc(c.name)}</h4>
       <p>${esc(c.products||c.description||"")}<br>${esc(c.industry||"")} · Chi hội ${esc(chapterName(c.chapter_id))}${c.company_size?" · Quy mô "+esc(c.company_size):""}</p>
       ${statusTag(c.status)} ${c.needs?`<span class="tag blue">Nhu cầu: ${esc(c.needs)}</span>`:""}
@@ -360,16 +452,23 @@ dashboard(){
   </div>
   <div class="card"><h3>Doanh nghiệp mới nhất</h3>${companyList(companies.slice(-6).reverse())}</div>`;
 },
-directory(){return filterBar();},
+directory(){
+  const me=companies.find(c=>c.id===myCompanyId());
+  return (me?`<div class="card"><b>Doanh nghiệp của anh/chị:</b> ${esc(me.name)}
+    <button class="btn" onclick="openCompanyForm('${me.id}')">Sửa hồ sơ của tôi</button></div>`:"")+filterBar();
+},
 members(){
   return `<div class="card"><h3>Quản lý hội viên (${companies.length} doanh nghiệp trong phạm vi)</h3>
-    ${can("members.edit")?`<button class="btn" onclick="openCompanyForm()">+ Thêm doanh nghiệp</button>`:""}
+    ${can("members.edit")?`<button class="btn" onclick="openCompanyForm()">+ Thêm doanh nghiệp</button>
+    <button class="btn ghost" onclick="openImport()">Nhập từ Excel/CSV</button>
+    <button class="btn ghost" onclick="downloadTemplate()">Tải file mẫu CSV</button>`:""}
     ${can("data.export")?` <button class="btn ghost" onclick="exportCSV()">Xuất CSV</button>`:""}
     <div class="tablewrap"><table><tr><th>Mã</th><th>Doanh nghiệp</th><th>Ngành</th><th>Chi hội</th><th>Đại diện</th><th>Trạng thái</th><th></th></tr>
     ${companies.map(c=>`<tr><td>${esc(c.code||"—")}</td><td><b>${esc(c.name)}</b></td><td>${esc(c.industry||"")}</td>
       <td>${esc(chapterName(c.chapter_id))}</td><td>${esc(c.representative||"")}</td><td>${statusTag(c.status)}</td>
       <td><button class="btn ghost" onclick="openCompany('${c.id}')">Xem</button>
-      ${can("members.edit")?`<button class="btn ghost" onclick="openCompanyForm('${c.id}')">Sửa</button>`:""}</td></tr>`).join("")}
+      ${can("members.edit")||c.id===myCompanyId()?`<button class="btn ghost" onclick="openCompanyForm('${c.id}')">Sửa</button>`:""}
+      ${can("members.edit")?`<button class="btn ghost danger-text" onclick="deleteCompany('${c.id}')">Xóa</button>`:""}</td></tr>`).join("")}
     </table></div></div>`;
 },
 chapters(){
@@ -377,8 +476,10 @@ chapters(){
   ${can("chapters.manage")?`<form onsubmit="addChapter(event)" style="display:flex;gap:8px;flex-wrap:wrap">
     <input name="name" required placeholder="Tên chi hội mới" style="flex:1;min-width:200px;padding:12px 14px;border:1px solid #d5deec;border-radius:12px">
     <button class="btn">+ Thêm chi hội</button></form>`:""}
-  <div class="tablewrap"><table><tr><th>Chi hội</th><th>Số doanh nghiệp (trong phạm vi)</th></tr>
-  ${chapters.map(ch=>`<tr><td><b>${esc(ch.name)}</b></td><td>${companies.filter(c=>c.chapter_id===ch.id).length}</td></tr>`).join("")}
+  <div class="tablewrap"><table><tr><th>Chi hội</th><th>Số doanh nghiệp (trong phạm vi)</th><th></th></tr>
+  ${chapters.map(ch=>`<tr><td><b>${esc(ch.name)}</b></td><td>${companies.filter(c=>c.chapter_id===ch.id).length}</td>
+  <td>${can("chapters.manage")?`<button class="btn ghost" onclick="renameChapter('${ch.id}')">Sửa tên</button>
+  <button class="btn ghost danger-text" onclick="deleteChapter('${ch.id}')">Xóa</button>`:""}</td></tr>`).join("")}
   </table></div>${chapters.length?"":'<p class="empty">Chưa có chi hội nào trong cơ sở dữ liệu.</p>'}</div>`;
 },
 approvals(){
@@ -392,18 +493,16 @@ approvals(){
 connections:connectionsView,
 dues:duesView,
 inbox(){
-  return `<div class="card"><h3>Hộp thư (${inbox.length})</h3>
-  ${inbox.length?inbox.map(m=>`<div style="padding:10px 0;border-bottom:1px solid #edf1f7">
+  const unread=inbox.filter(m=>!m.is_read).length;
+  return `<div class="card"><h3>Hộp thư (${inbox.length})${unread?` · ${unread} thư chưa đọc`:""}</h3>
+  ${unread?`<button class="btn ghost" onclick="markAllRead()">Đánh dấu tất cả đã đọc</button>`:""}
+  ${inbox.length?inbox.map(m=>`<div class="mail ${m.is_read?"":"unread"}" onclick="markRead('${m.id}')" style="padding:10px 0;border-bottom:1px solid #edf1f7;cursor:pointer">
     <b>${esc(m.subject)}</b> ${m.is_read?"":'<span class="tag warn">Chưa đọc</span>'}
     <br><small style="color:var(--mut)">${new Date(m.created_at).toLocaleString("vi-VN")}${m.to_company?" · Gửi: "+esc(companyName(m.to_company)):""}</small>
     <p style="margin:6px 0">${esc(m.body)}</p></div>`).join("")
-    :'<p class="empty">Chưa có thư nào. Thư nhắc đóng phí và phiếu thu sẽ vào đây; email thật qua Resend chưa nối.</p>'}</div>`;
+    :'<p class="empty">Chưa có thư nào. Thư nhắc đóng phí và phiếu thu sẽ vào đây.</p>'}</div>`;
 },
-events(){
-  return `<div class="card"><h3>Sự kiện · Giao thương · Tin tức</h3>
-  <p>Chưa nối dữ liệu thật: cơ sở dữ liệu hiện chưa có bảng sự kiện, giao thương, tin tức nên mục này không hiển thị dữ liệu bịa.
-  Khi Hội chốt nhu cầu, đội sẽ thêm bảng và nối giao diện như các mục khác.</p></div>`;
-},
+events:eventsView,
 guide:guideView,
 accounts:accountsView,
 audit(){
@@ -420,10 +519,10 @@ function openCompany(id){
   const c=companies.find(x=>x.id===id);if(!c)return;
   document.getElementById("modal").innerHTML=`<div class="modal-bg" onclick="if(event.target===this)closeModal()">
   <div class="modal">${companyCover(c,true)}
-    <h2 style="margin:14px 0 4px">${esc(c.name)}</h2>
+    <h2 style="margin:14px 0 4px">${companyLogo(c)} ${esc(c.name)}</h2>
     <p>${statusTag(c.status)} ${c.code?`<span class="tag blue">Mã ${esc(c.code)}</span>`:""}
     ${c.needs?`<span class="tag blue">${esc(c.needs)}</span>`:""}</p>
-    ${c.description?`<p>${esc(c.description)}</p>`:""}
+    ${c.description?`<p>${esc(c.description)}</p>`:""}${videoEmbed(c)}
     ${socialLinks(c)}
     <div class="tablewrap"><table>
       ${canSeeContact(c)?`<tr><th>Người đại diện</th><td>${esc(c.representative||"—")}</td></tr>
@@ -439,7 +538,8 @@ function openCompany(id){
       <tr><th>Năm gia nhập</th><td>${esc(c.join_year||"—")}</td></tr>
       <tr><th>Nhu cầu kết nối</th><td>${esc(c.needs||"—")}</td></tr>
     </table></div>
-    <p>${connectButton(c)} ${can("members.edit")?`<button class="btn" onclick="openCompanyForm('${c.id}')">Sửa hồ sơ</button> `:""}
+    <p>${connectButton(c)} ${(can("members.edit")||c.id===myCompanyId())?`<button class="btn" onclick="openCompanyForm('${c.id}')">${c.id===myCompanyId()&&!can("members.edit")?"Sửa hồ sơ của tôi":"Sửa hồ sơ"}</button> `:""}
+    ${can("members.edit")?`<button class="btn danger" onclick="deleteCompany('${c.id}')">Xóa hội viên</button> `:""}
     <button class="btn ghost" onclick="closeModal()">Đóng</button></p>
   </div></div>`;
 }
@@ -469,8 +569,18 @@ function openCompanyForm(id){
     <div class="field"><label>Trạng thái</label><select name="status">
       ${Object.entries(STATUS).map(([k,v])=>`<option value="${k}" ${(c.status||"pending")===k?"selected":""}>${v}</option>`).join("")}
     </select></div>
-    ${field("Ảnh bìa doanh nghiệp (đường dẫn ảnh)","cover_url",c.cover_url)}
-    ${field("Logo (đường dẫn ảnh)","logo_url",c.logo_url)}
+    <div class="field"><label>Ảnh bìa doanh nghiệp — chọn ảnh từ máy</label>
+      <input type="file" name="cover_file" accept="image/*" onchange="previewFile(this,'cover-preview')">
+      <img id="cover-preview" src="${esc(c.cover_url||"")}" style="max-width:100%;border-radius:12px;margin-top:8px;${c.cover_url?"":"display:none"}"></div>
+    ${field("…hoặc dán đường link ảnh bìa","cover_url",c.cover_url)}
+    <div class="field"><label>Logo — chọn ảnh từ máy</label>
+      <input type="file" name="logo_file" accept="image/*" onchange="previewFile(this,'logo-preview')">
+      <img id="logo-preview" src="${esc(c.logo_url||"")}" style="width:72px;height:72px;object-fit:contain;border-radius:12px;margin-top:8px;${c.logo_url?"":"display:none"}"></div>
+    ${field("…hoặc dán đường link logo","logo_url",c.logo_url)}
+    <div class="field"><label>Video giới thiệu doanh nghiệp — tải video từ máy</label>
+      <input type="file" name="video_file" accept="video/*">
+      <small style="color:var(--mut)">Gói miễn phí: kho chứa 1 GB, mỗi tệp tối đa khoảng 50 MB. Video dài/nặng nên đăng YouTube rồi dán link bên dưới.</small></div>
+    ${field("…hoặc dán link video YouTube/TikTok/Facebook/mp4","video_url",c.video_url)}
     ${field("Nhu cầu kết nối","needs",c.needs)}
     <div class="field"><label><input type="checkbox" name="public_contact" ${c.public_contact?"checked":""} style="width:auto">
       Đồng ý công khai thông tin liên hệ</label></div>
@@ -484,12 +594,20 @@ async function saveCompany(e,id){
   e.preventDefault();
   const f=new FormData(e.target);
   const num=v=>{const n=parseInt(v,10);return Number.isFinite(n)?n:null;};
+  let coverUrl=f.get("cover_url")||null, logoUrl=f.get("logo_url")||null, videoUrl=f.get("video_url")||null;
+  try{
+    coverUrl=await uploadMedia(f.get("cover_file"),"cover")||coverUrl;
+    logoUrl=await uploadMedia(f.get("logo_file"),"logo")||logoUrl;
+    const vf=f.get("video_file");
+    if(vf&&vf.size>50*1024*1024){toast("Video quá 50 MB, gói miễn phí không tải lên được. Hãy đăng YouTube rồi dán link.");return;}
+    videoUrl=await uploadMedia(vf,"video")||videoUrl;
+  }catch(err){toast(err.message);return;}
   const row={name:f.get("name"),code:f.get("code")||null,representative:f.get("representative")||null,
     phone:f.get("phone")||null,email:f.get("email")||null,address:f.get("address")||null,
     industry:f.get("industry")||null,products:f.get("products")||null,description:f.get("description")||null,
     company_size:f.get("company_size")||null,founded_year:num(f.get("founded_year")),
     chapter_id:f.get("chapter_id")||null,join_year:num(f.get("join_year")),status:f.get("status"),
-    cover_url:f.get("cover_url")||null,logo_url:f.get("logo_url")||null,needs:f.get("needs")||null,
+    cover_url:coverUrl,logo_url:logoUrl,video_url:videoUrl,needs:f.get("needs")||null,
     public_contact:!!f.get("public_contact"),updated_at:new Date().toISOString()};
   let companyId=id;
   if(id){
@@ -602,10 +720,12 @@ function duesView(){
 }
 function receiptTable(list){
   if(!list.length)return '<p class="empty">Chưa có phiếu thu nào.</p>';
-  return `<div class="tablewrap"><table><tr><th>Ngày</th><th>Doanh nghiệp</th><th>Số tiền</th><th>Hình thức</th><th>Năm</th><th>Ghi chú</th></tr>
+  return `<div class="tablewrap"><table><tr><th>Ngày</th><th>Doanh nghiệp</th><th>Số tiền</th><th>Hình thức</th><th>Năm</th><th>Ghi chú</th><th></th></tr>
   ${list.map(p=>`<tr><td>${new Date(p.created_at).toLocaleDateString("vi-VN")}</td>
     <td>${esc(companyName(p.company_id))}</td><td>${money(p.amount)}</td>
-    <td>${p.method==="transfer"?"Chuyển khoản":"Tiền mặt"}</td><td>${p.year}</td><td>${esc(p.note||"")}</td></tr>`).join("")}
+    <td>${p.method==="transfer"?"Chuyển khoản":"Tiền mặt"}</td><td>${p.year}</td><td>${esc(p.note||"")}</td>
+    <td>${can("payments.create")||["chairman","admin"].includes(profile.role)?`<button class="btn ghost" onclick="openReceiptEdit('${p.id}')">Sửa</button>
+    <button class="btn ghost danger-text" onclick="deleteReceipt('${p.id}')">Hủy phiếu</button>`:""}</td></tr>`).join("")}
   </table></div>`;
 }
 function openDuesForm(companyId){
@@ -672,13 +792,13 @@ async function remindAll(){
   toast("Đã nhắc đóng "+owing.length+" doanh nghiệp còn nợ");await refresh();
 }
 async function confirmTransfer(companyId,debt){
+  const {error}=await sb.rpc("notify_role",{p_role:"accountant",
+    p_subject:"Hội viên xác nhận đã chuyển khoản hội phí "+duesYear,
+    p_body:companyName(companyId)+" xác nhận đã chuyển khoản "+money(debt)+" hội phí năm "+duesYear+
+      ". Kế toán kiểm tra tiền về và lập phiếu thu."});
+  if(error){toast("Gửi báo cho kế toán không được: "+error.message);return;}
   await audit("Hội viên xác nhận đã chuyển khoản",companyName(companyId)+" · "+money(debt));
-  const {error}=await sb.from("inbox").insert({to_company:companyId,
-    subject:"Đã ghi nhận xác nhận chuyển khoản hội phí "+duesYear,
-    body:"Doanh nghiệp đã bấm xác nhận chuyển khoản "+money(debt)+
-      ". Kế toán Hội sẽ kiểm tra tiền về và lập phiếu thu. (Thư gửi tới kế toán cần email thật/Resend — chưa nối.)"});
-  if(error){toast("Gửi xác nhận không được: "+error.message);return;}
-  toast("Đã ghi nhận xác nhận chuyển khoản, kế toán sẽ kiểm tra và lập phiếu thu");await refresh();
+  toast("Đã gửi báo cho kế toán Hội kiểm tra và lập phiếu thu");await refresh();
 }
 function exportDues(){
   const rows=[["Doanh nghiệp","Chi hội","Năm","Phải thu","Đã đóng","Còn nợ"],
@@ -792,26 +912,229 @@ chapter_lead:[["Phạm vi của tôi","Lãnh đạo chi hội chỉ thấy doanh
 ["Theo dõi chi hội","Bảng điều khiển xem số doanh nghiệp, hội phí của chi hội mình."],
 ["Hội phí","Xem doanh nghiệp chi hội mình đã đóng/chưa đóng để đôn đốc; lập phiếu thu là việc của kế toán Hội."],
 ["Danh bạ","Tìm và xem hồ sơ doanh nghiệp trong phạm vi chi hội."]],
-member:[["Hồ sơ doanh nghiệp","Tài khoản hội viên được gán một doanh nghiệp; xem hồ sơ của mình trong Danh bạ. Muốn sửa ảnh/liên kết, liên hệ Văn phòng Hội nếu chưa được cấp quyền sửa."],
+member:[["Hồ sơ doanh nghiệp","Tài khoản hội viên được gán một doanh nghiệp; xem hồ sơ của mình trong Danh bạ. Bấm Sửa hồ sơ của tôi để tự cập nhật ảnh, logo, video và liên kết."],
 ["Danh bạ & năng lực doanh nghiệp","Danh bạ hiện tất cả doanh nghiệp đang hoạt động: ngành, sản phẩm/dịch vụ, giới thiệu, quy mô, chi hội, nhu cầu kết nối — xem năng lực của nhau trước khi kết nối. Tìm gõ không dấu, lọc ngành/chi hội/nhu cầu. Điện thoại/email người đại diện chỉ hiện khi doanh nghiệp công khai hoặc hai bên đã kết nối."],
 ["Kết nối doanh nghiệp","1) Thấy doanh nghiệp phù hợp, bấm Kết nối trên thẻ hoặc trong chi tiết, ghi lời nhắn ngắn về nhu cầu hợp tác. 2) Nếu Hội để phương án tự kết nối: kết nối ngay, xem được liên hệ của nhau. 3) Nếu Hội kiểm soát: yêu cầu chờ Hội duyệt, duyệt xong có thư trong hộp thư và xem được liên hệ. 4) Mục Kết nối doanh nghiệp xem yêu cầu đã gửi/đã nhận và danh sách đã kết nối kèm liên hệ."],
 ["Hội phí","Xem phải đóng/đã đóng/còn nợ theo năm; chuyển khoản xong bấm Tôi đã chuyển khoản; xem lịch sử phiếu thu."],
-["Hộp thư","Đọc thư chào mừng, nhắc đóng phí, phiếu thu của Hội."]],
+["Hộp thư","Đọc thư chào mừng, nhắc đóng phí, phiếu thu của Hội. Bấm vào thư để đánh dấu đã đọc."]],
 admin:[["Phương án kết nối doanh nghiệp","Vào Kết nối doanh nghiệp chọn 1 trong 2 phương án: 1) Hội viên tự kết nối — bấm là kết nối ngay; 2) Hội kiểm soát duyệt — yêu cầu chờ Hội duyệt tại cùng mục đó, duyệt/từ chối từng yêu cầu. Đổi phương án và duyệt đều ghi nhật ký, thư báo vào hộp thư hai doanh nghiệp."],
 ["Tài khoản & phân quyền","Cấp/khóa tài khoản, gán vai trò và phạm vi (doanh nghiệp/chi hội), chỉnh ma trận quyền. Nguyên tắc: quyền tối thiểu, tách người lập và người duyệt."],
 ["Nhật ký hệ thống","Theo dõi thao tác quan trọng; khóa tài khoản không còn sử dụng."],
 ["Vận hành","Kiểm tra đăng nhập, hỗ trợ quên mật khẩu qua email xác nhận của Supabase; sao lưu theo gói dịch vụ."]]
 };
+
+GUIDE.member.push(["Tự sửa hồ sơ, ảnh, logo, video","Vào Danh bạ bấm Sửa hồ sơ của tôi: chọn ảnh bìa/logo/video từ máy hoặc dán link (YouTube/TikTok/Facebook/mp4), sửa liên kết nền tảng rồi Lưu. Video nặng trên 50 MB nên đăng YouTube rồi dán link."],
+["Sự kiện và hộp thư","Mục Sự kiện/Giao thương/Tin tức xem thông báo của Hội, bấm Đăng ký tham dự để Văn phòng Hội nhận tin. Hộp thư bấm vào thư là đã đọc."],
+["Quên mật khẩu","Ở màn đăng nhập nhập email rồi bấm Quên mật khẩu, mở thư hệ thống gửi tới để đặt mật khẩu mới."]);
+GUIDE.office.push(["Nhập danh sách Excel/CSV","Quản lý hội viên → Tải file mẫu CSV, điền đúng cột, rồi Nhập từ Excel/CSV: xem trước số dòng/lỗi, dòng trùng mã hoặc thiếu tên bị bỏ qua, bấm Nhập để đưa vào hệ thống."],
+["Sự kiện/Giao thương/Tin tức","Thêm/sửa/xóa tại mục Sự kiện; hội viên đăng ký tham dự sẽ có thư báo vào hộp thư Văn phòng Hội."],
+["Xóa hội viên/chi hội","Nút Xóa trong Quản lý hội viên/Chi hội, xác nhận 2 bước. Chỉ xóa khi chắc chắn; ngừng hoạt động thì đổi trạng thái Đã rời Hội."]);
+GUIDE.accountant.push(["Sửa/hủy phiếu thu","Phiếu thu gần nhất có nút Sửa/Hủy phiếu khi gõ nhầm; mọi sửa/hủy ghi nhật ký. Hội viên bấm Tôi đã chuyển khoản thì thư báo vào hộp thư kế toán."]);
+GUIDE.chairman.push(["Sự kiện và đăng ký xin vào Hội","Doanh nghiệp ngoài tự gửi hồ sơ xin vào Hội ở màn đăng nhập, hồ sơ chờ ở Duyệt kết nạp. Sự kiện/giao thương/tin tức quản lý tại mục Sự kiện."]);
+GUIDE.admin.push(["Ảnh, logo, video doanh nghiệp","Form doanh nghiệp tải ảnh/logo/video từ máy lên kho company-media hoặc dán link; logo hiện trên thẻ và chi tiết, video phát trong chi tiết doanh nghiệp."]);
 function guideView(){
   const order=[profile.role,...Object.keys(GUIDE).filter(r=>r!==profile.role)];
   return `<div class="card"><h3>Hướng dẫn theo vai trò của anh/chị: ${ROLES[profile.role].label}</h3>
   <p>Bấm từng mục để mở hướng dẫn chi tiết từng bước. Các vai trò khác ở phía dưới để tham khảo.
-  Mục Sự kiện/Giao thương/Tin tức chưa nối dữ liệu thật.</p></div>`
+  </p></div>`
   +order.map(r=>`<div class="card"><h3>${ROLES[r].label}${r===profile.role?" (vai trò của anh/chị)":""}</h3>
     ${GUIDE[r].map(g=>`<details style="padding:9px 0;border-bottom:1px solid #edf1f7">
       <summary style="cursor:pointer;font-weight:700;color:var(--navy)">${g[0]}</summary>
       <p style="color:var(--mut);line-height:1.6;margin:8px 0 2px">${g[1]}</p></details>`).join("")}
   </div>`).join("");
+}
+
+/* ===== Xoa / sua hoi vien, chi hoi, phieu thu ===== */
+async function deleteCompany(id){
+  const c=companies.find(x=>x.id===id);if(!c)return;
+  if(!confirm("XÓA VĨNH VIỄN hội viên “"+c.name+"” khỏi hệ thống?\nHồ sơ, liên kết và dữ liệu liên quan sẽ mất. Nếu chỉ muốn ngừng hoạt động, hãy đổi trạng thái Đã rời Hội thay vì xóa."))return;
+  const typed=prompt("Xác nhận bước 2: gõ đúng tên doanh nghiệp để xóa:\n"+c.name);
+  if(typed!==c.name){toast("Chưa xóa: tên gõ lại chưa khớp.");return;}
+  const {error}=await sb.from("companies").delete().eq("id",id);
+  if(error){toast("Xóa hội viên không được: "+error.message);return;}
+  await audit("Xóa hội viên",c.name);closeModal();toast("Đã xóa hội viên "+c.name);await refresh();
+}
+async function renameChapter(id){
+  const ch=chapters.find(x=>x.id===id);if(!ch)return;
+  const name=prompt("Tên chi hội mới:",ch.name);if(!name||name===ch.name)return;
+  const {error}=await sb.from("chapters").update({name}).eq("id",id);
+  if(error){toast("Sửa tên chi hội không được: "+error.message);return;}
+  await audit("Sửa tên chi hội",ch.name+" → "+name);toast("Đã sửa tên chi hội");await refresh();
+}
+async function deleteChapter(id){
+  const ch=chapters.find(x=>x.id===id);if(!ch)return;
+  const n=companies.filter(c=>c.chapter_id===id).length;
+  if(!confirm("Xóa chi hội “"+ch.name+"”?\n"+(n?n+" doanh nghiệp đang thuộc chi hội này sẽ thành chưa gán chi hội.":"Chi hội chưa có doanh nghiệp.")))return;
+  const {error}=await sb.from("chapters").delete().eq("id",id);
+  if(error){toast("Xóa chi hội không được: "+error.message);return;}
+  await audit("Xóa chi hội",ch.name);toast("Đã xóa chi hội "+ch.name);await refresh();
+}
+function openReceiptEdit(id){
+  const p=payments.find(x=>x.id===id);if(!p)return;
+  document.getElementById("modal").innerHTML=`<div class="modal-bg" onclick="if(event.target===this)closeModal()">
+  <div class="modal"><h2>Sửa phiếu thu</h2><p>${esc(companyName(p.company_id))} · hội phí ${p.year}</p>
+  <form onsubmit="saveReceiptEdit(event,'${p.id}')">
+    <div class="field"><label>Số tiền thu (đ)</label><input name="amount" type="number" min="1" step="1000" required value="${p.amount}"></div>
+    <div class="field"><label>Hình thức</label><select name="method">
+      <option value="transfer" ${p.method==="transfer"?"selected":""}>Chuyển khoản</option>
+      <option value="cash" ${p.method==="cash"?"selected":""}>Tiền mặt</option></select></div>
+    <div class="field"><label>Ghi chú</label><input name="note" value="${esc(p.note||"")}"></div>
+    <button class="btn">Lưu sửa phiếu thu</button>
+    <button class="btn ghost" type="button" onclick="closeModal()">Hủy</button>
+  </form></div></div>`;
+}
+async function saveReceiptEdit(e,id){
+  e.preventDefault();const f=new FormData(e.target);const old=payments.find(x=>x.id===id);
+  const {error}=await sb.from("payments").update(
+    {amount:Number(f.get("amount")),method:f.get("method"),note:f.get("note")||null}).eq("id",id);
+  if(error){toast("Sửa phiếu thu không được: "+error.message);return;}
+  await audit("Sửa phiếu thu",(old?companyName(old.company_id)+" · "+money(old.amount)+" → ":"")+money(f.get("amount")));
+  closeModal();toast("Đã sửa phiếu thu");await refresh();
+}
+async function deleteReceipt(id){
+  const p=payments.find(x=>x.id===id);if(!p)return;
+  if(!confirm("HỦY phiếu thu "+money(p.amount)+" của "+companyName(p.company_id)+" (hội phí "+p.year+")?\nSố đã thu của doanh nghiệp sẽ giảm tương ứng."))return;
+  const {error}=await sb.from("payments").delete().eq("id",id);
+  if(error){toast("Hủy phiếu thu không được: "+error.message);return;}
+  await audit("Hủy phiếu thu",companyName(p.company_id)+" · "+money(p.amount));
+  toast("Đã hủy phiếu thu");await refresh();
+}
+
+/* ===== Hop thu da doc ===== */
+async function markRead(id){
+  const m=inbox.find(x=>x.id===id);if(!m||m.is_read)return;
+  const {error}=await sb.from("inbox").update({is_read:true}).eq("id",id);
+  if(error){toast("Đánh dấu đã đọc không được: "+error.message);return;}
+  m.is_read=true;render();
+}
+async function markAllRead(){
+  const ids=inbox.filter(m=>!m.is_read).map(m=>m.id);if(!ids.length)return;
+  const {error}=await sb.from("inbox").update({is_read:true}).in("id",ids);
+  if(error){toast("Đánh dấu tất cả đã đọc không được: "+error.message);return;}
+  inbox.forEach(m=>m.is_read=true);toast("Đã đánh dấu tất cả thư đã đọc");render();
+}
+
+/* ===== Nhap Excel/CSV ===== */
+const IMPORT_COLS=[["name","Tên doanh nghiệp"],["code","Mã hội viên"],["representative","Người đại diện"],
+["phone","Điện thoại"],["email","Email"],["address","Địa chỉ"],["industry","Ngành nghề"],
+["products","Sản phẩm / dịch vụ"],["description","Giới thiệu"],["company_size","Quy mô"],
+["founded_year","Năm thành lập"],["join_year","Năm gia nhập"],["needs","Nhu cầu kết nối"],
+["cover_url","Ảnh bìa (link)"],["logo_url","Logo (link)"],["video_url","Video giới thiệu (link)"]];
+function downloadTemplate(){
+  const csv="﻿"+IMPORT_COLS.map(c=>c[1]).join(",")+"\n"+
+    '"Công ty TNHH Ví Dụ","BN-0001","Nguyễn Văn A","0900000000","vidu@example.vn","Bắc Ninh","Sản xuất","Sản phẩm ví dụ","Giới thiệu ngắn","10-50 lao động","2015","2026","Tìm đối tác phân phối","","",""';
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="mau-nhap-hoi-vien.csv";a.click();
+}
+let importRows=[];
+function openImport(){
+  importRows=[];
+  document.getElementById("modal").innerHTML=`<div class="modal-bg" onclick="if(event.target===this)closeModal()">
+  <div class="modal wide"><h2>Nhập danh sách hội viên từ Excel/CSV</h2>
+  <p style="color:var(--mut)">Chọn tệp .xlsx hoặc .csv đúng cột như file mẫu. Xem trước số dòng và lỗi trước khi nhập.
+  Dòng thiếu Tên doanh nghiệp hoặc trùng Mã hội viên sẽ bị bỏ qua và báo rõ.</p>
+  <div class="field"><input type="file" accept=".xlsx,.xls,.csv" onchange="previewImport(this)"></div>
+  <div id="import-preview"></div>
+  <button class="btn ghost" onclick="closeModal()">Đóng</button></div></div>`;
+}
+async function previewImport(input){
+  const file=input.files&&input.files[0];if(!file)return;
+  const box=document.getElementById("import-preview");
+  box.innerHTML="<p>Đang đọc tệp…</p>";
+  try{
+    const buf=await file.arrayBuffer();
+    const wb=XLSX.read(buf,{type:"array"});
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
+    const byNorm={};IMPORT_COLS.forEach(([k,label])=>{byNorm[norm(label)]=k;byNorm[norm(k)]=k;});
+    const existingCodes=new Set(companies.map(c=>norm(c.code||"")).filter(Boolean));
+    importRows=rows.map((r,i)=>{
+      const row={status:"active"};let err="";
+      Object.entries(r).forEach(([h,v])=>{const k=byNorm[norm(h)];if(k)row[k]=String(v).trim()||null;});
+      ["founded_year","join_year"].forEach(k=>{const n=parseInt(row[k],10);row[k]=Number.isFinite(n)?n:null;});
+      if(!row.name)err="Thiếu Tên doanh nghiệp";
+      else if(row.code&&existingCodes.has(norm(row.code)))err="Trùng Mã hội viên "+row.code;
+      return {line:i+2,row,err};
+    });
+    const ok=importRows.filter(x=>!x.err),bad=importRows.filter(x=>x.err);
+    box.innerHTML=`<p><b>${importRows.length} dòng</b> · nhập được <b>${ok.length}</b> · lỗi/bỏ qua <b>${bad.length}</b></p>
+    ${bad.length?`<div class="tablewrap"><table><tr><th>Dòng</th><th>Lỗi</th></tr>
+      ${bad.map(x=>`<tr><td>${x.line}</td><td>${esc(x.err)}</td></tr>`).join("")}</table></div>`:""}
+    ${ok.length?`<button class="btn" onclick="runImport()">Nhập ${ok.length} doanh nghiệp</button>`:""}`;
+  }catch(err){box.innerHTML='<p class="empty">Đọc tệp không được: '+esc(err.message)+"</p>";}
+}
+async function runImport(){
+  const ok=importRows.filter(x=>!x.err);let done=0;const fails=[];
+  for(const x of ok){
+    const {error}=await sb.from("companies").insert(x.row);
+    if(error)fails.push("Dòng "+x.line+" ("+x.row.name+"): "+error.message);else done++;
+  }
+  await audit("Nhập hội viên từ Excel/CSV","Thành công "+done+"/"+ok.length);
+  document.getElementById("import-preview").innerHTML=
+    `<p>Đã nhập <b>${done}</b> doanh nghiệp.${fails.length?"<br>Lỗi:<br>"+fails.map(esc).join("<br>"):""}</p>`;
+  toast("Đã nhập "+done+" doanh nghiệp từ tệp");await loadAll();
+}
+
+/* ===== Su kien / Giao thuong / Tin tuc ===== */
+const EVENT_KINDS={event:"Sự kiện",trade:"Giao thương",news:"Tin tức"};
+function canEditEvents(){return ["chairman","office","admin"].includes(profile.role);}
+function eventsView(){
+  const groups=Object.entries(EVENT_KINDS).map(([kind,label])=>{
+    const list=events.filter(e=>e.kind===kind);
+    return `<div class="card"><h3>${label} (${list.length})</h3>
+    ${list.length?list.map(e=>`<div style="padding:10px 0;border-bottom:1px solid #edf1f7">
+      <b>${esc(e.title)}</b> <span class="tag blue">${label}</span>
+      <br><small style="color:var(--mut)">${e.starts_at?new Date(e.starts_at).toLocaleString("vi-VN"):""}${e.location?" · "+esc(e.location):""}</small>
+      ${e.description?`<p style="margin:6px 0">${esc(e.description)}</p>`:""}
+      ${kind==="event"?`<button class="btn ghost" onclick="registerEvent('${e.id}')">Đăng ký tham dự</button> `:""}
+      ${canEditEvents()?`<button class="btn ghost" onclick="openEventForm('${e.id}')">Sửa</button>
+      <button class="btn ghost danger-text" onclick="deleteEvent('${e.id}')">Xóa</button>`:""}
+    </div>`).join(""):'<p class="empty">Chưa có mục nào.</p>'}</div>`;
+  }).join("");
+  return (canEditEvents()?`<div class="card"><button class="btn" onclick="openEventForm()">+ Thêm sự kiện / giao thương / tin tức</button></div>`:"")+groups;
+}
+function openEventForm(id){
+  const e=id?events.find(x=>x.id===id):{};
+  const dt=e.starts_at?new Date(e.starts_at).toISOString().slice(0,16):"";
+  document.getElementById("modal").innerHTML=`<div class="modal-bg" onclick="if(event.target===this)closeModal()">
+  <div class="modal"><h2>${id?"Sửa mục":"Thêm sự kiện / giao thương / tin tức"}</h2>
+  <form onsubmit="saveEvent(event,'${id||""}')">
+    <div class="field"><label>Loại</label><select name="kind">
+      ${Object.entries(EVENT_KINDS).map(([k,v])=>`<option value="${k}" ${e.kind===k?"selected":""}>${v}</option>`).join("")}</select></div>
+    <div class="field"><label>Tiêu đề *</label><input name="title" required value="${esc(e.title||"")}"></div>
+    <div class="field"><label>Thời gian</label><input name="starts_at" type="datetime-local" value="${dt}"></div>
+    <div class="field"><label>Địa điểm</label><input name="location" value="${esc(e.location||"")}"></div>
+    <div class="field"><label>Nội dung</label><textarea name="description" rows="4">${esc(e.description||"")}</textarea></div>
+    <button class="btn">Lưu</button>
+    <button class="btn ghost" type="button" onclick="closeModal()">Hủy</button>
+  </form></div></div>`;
+}
+async function saveEvent(ev,id){
+  ev.preventDefault();const f=new FormData(ev.target);
+  const row={kind:f.get("kind"),title:f.get("title"),
+    starts_at:f.get("starts_at")?new Date(f.get("starts_at")).toISOString():null,
+    location:f.get("location")||null,description:f.get("description")||null};
+  const r=id?await sb.from("events").update(row).eq("id",id)
+            :await sb.from("events").insert({...row,created_by:user.id});
+  if(r.error){toast("Lưu không được: "+r.error.message);return;}
+  await audit((id?"Sửa ":"Thêm ")+EVENT_KINDS[row.kind],row.title);
+  closeModal();toast("Đã lưu "+EVENT_KINDS[row.kind]);await refresh();
+}
+async function deleteEvent(id){
+  const e=events.find(x=>x.id===id);if(!e)return;
+  if(!confirm("Xóa mục “"+e.title+"”?"))return;
+  const {error}=await sb.from("events").delete().eq("id",id);
+  if(error){toast("Xóa không được: "+error.message);return;}
+  await audit("Xóa "+EVENT_KINDS[e.kind],e.title);toast("Đã xóa");await refresh();
+}
+async function registerEvent(id){
+  const e=events.find(x=>x.id===id);if(!e)return;
+  await audit("Đăng ký tham dự sự kiện",e.title+" · "+(myCompanyId()?companyName(myCompanyId()):profile.email));
+  const {error}=await sb.rpc("notify_role",{p_role:"office",
+    p_subject:"Đăng ký tham dự sự kiện: "+e.title,
+    p_body:(myCompanyId()?companyName(myCompanyId()):profile.email)+" đăng ký tham dự sự kiện “"+e.title+"”"+
+      (e.starts_at?" lúc "+new Date(e.starts_at).toLocaleString("vi-VN"):"")+(e.location?" tại "+e.location:"")+"."});
+  if(error){toast("Đăng ký không được: "+error.message);return;}
+  toast("Đã đăng ký tham dự, Văn phòng Hội đã nhận thông báo");
 }
 
 boot();
