@@ -297,7 +297,8 @@ function companyList(list){
       <span class="co-info"><h4>${esc(c.name)}</h4>
       <p>${esc(c.products||c.description||"")}<br>${esc(c.industry||"")} · Chi hội ${esc(chapterName(c.chapter_id))}${c.company_size?" · Quy mô "+esc(c.company_size):""}</p>
       ${statusTag(c.status)} ${c.needs?`<span class="tag blue">Nhu cầu: ${esc(c.needs)}</span>`:""}
-      <span style="display:block;margin-top:8px">${connectButton(c)}</span></span>
+      ${canCoBlock(c)}
+      <span style="display:block;margin-top:8px">${connectButton(c)} ${contactButtons(c)}</span></span>
     </span></div>`).join("")}</div>`;
 }
 function filterBar(){
@@ -325,6 +326,104 @@ function canSeeContact(c){
   if(myCompanyId()&&c.id===myCompanyId())return true;
   const x=connBetween(c.id); return !!(x&&x.status==="accepted");
 }
+
+/* ===== Bang Can-Co + goi y ghep noi ===== */
+function splitItems(s){return String(s||"").split(/[\n;,]/).map(x=>x.trim()).filter(Boolean).slice(0,3);}
+function canCoBlock(c){
+  const co=splitItems(c.offers), can=splitItems(c.needs_buy);
+  if(!co.length&&!can.length)return "";
+  return `<span class="canco"><span class="canco-col co"><b>Có để bán</b>${co.length?co.map(x=>`<i>${esc(x)}</i>`).join(""):"<i>—</i>"}</span><span class="canco-col can"><b>Cần mua</b>${can.length?can.map(x=>`<i>${esc(x)}</i>`).join(""):"<i>—</i>"}</span></span>`;
+}
+function phoneDigits(c){return String(c.phone||"").replace(/[^\d+]/g,"");}
+function contactButtons(c){
+  if(!canSeeContact(c)||!phoneDigits(c))return "";
+  const d=phoneDigits(c), z=d.replace(/^\+84/,"0").replace(/\D/g,"");
+  return `<span class="contact-btns"><a class="btn small" href="tel:${esc(d)}" onclick="event.stopPropagation()">📞 Gọi điện</a><a class="btn small ghost" href="https://zalo.me/${esc(z)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Zalo</a></span>`;
+}
+const STOP=new Set("va,cua,cho,cac,nhung,muon,can,co,de,trong,ngoai,tren,duoi,voi,la,thi,duoc,khong,hang,doanh,nghiep,cong,ty,dich,vu,san,pham".split(","));
+function keywords(s){return [...new Set(norm(s).split(/[^a-z0-9]+/).filter(w=>w.length>2&&!STOP.has(w)))];}
+function matchScore(me,other){
+  let score=0;const reasons=[];
+  const check=(myItems,theirText,label)=>{
+    const hay=norm(theirText);
+    for(const item of myItems){
+      const kw=keywords(item); if(!kw.length)continue;
+      const hit=kw.filter(w=>hay.includes(w));
+      if(hit.length>=Math.min(2,kw.length)||norm(item)&&hay.includes(norm(item))){
+        score+=hit.length*2; reasons.push(label(item));
+      }
+    }
+  };
+  check(splitItems(me.needs_buy),[other.offers,other.industry,other.products,other.description].join(" "),
+    item=>`Bạn cần ${item} — họ có ${item}`);
+  check(splitItems(other.needs_buy),[me.offers,me.industry,me.products,me.description].join(" "),
+    item=>`Họ cần ${item} — bạn có ${item}`);
+  if(me.industry&&other.industry&&norm(me.industry)===norm(other.industry)){score+=1;}
+  return {score,reasons:[...new Set(reasons)].slice(0,3)};
+}
+let suggestFor="";
+function suggestionsFor(companyId){
+  const me=companies.find(c=>c.id===companyId); if(!me)return [];
+  return companies.filter(c=>c.id!==me.id&&c.status==="active")
+    .map(c=>({c,...matchScore(me,c)}))
+    .filter(x=>x.score>0)
+    .sort((a,b)=>b.score-a.score).slice(0,5);
+}
+function suggestionsCard(){
+  const meId=myCompanyId()||suggestFor||(companies.find(c=>c.status==="active")||{}).id;
+  if(!meId)return "";
+  const list=suggestionsFor(meId);
+  const picker=isStaff()?`<select onchange="suggestFor=this.value;render()" style="padding:10px;border:1.5px solid #9fb2cc;border-radius:10px;max-width:100%">
+    ${companies.filter(c=>c.status==="active").map(c=>`<option value="${c.id}" ${c.id===meId?"selected":""}>Gợi ý cho: ${esc(c.name)}</option>`).join("")}</select>`:"";
+  return `<div class="card"><h3>🎯 Gợi ý cho bạn — doanh nghiệp phù hợp nhất</h3>${picker}
+  ${list.length?list.map(({c,reasons})=>`<div class="suggest-row">${companyLogo(c)}
+    <span style="flex:1;min-width:0"><b>${esc(c.name)}</b><br><small>${esc(c.industry||"")} · Chi hội ${esc(chapterName(c.chapter_id))}</small>
+    ${reasons.map(r=>`<br><span class="tag blue">${esc(r)}</span>`).join("")}${canCoBlock(c)}</span>
+    <span>${connectButton(c)} ${contactButtons(c)}<br><button class="btn ghost small" onclick="openCompany('${c.id}')">Xem hồ sơ</button></span></div>`).join("")
+  :'<p class="empty">Chưa có gợi ý khớp. Hãy điền đủ 3 mục "Mình có để bán" và 3 mục "Mình cần mua" trong hồ sơ doanh nghiệp để app tự ghép nối.</p>'}</div>`;
+}
+function connectionReport(){
+  if(!["chairman","office","admin"].includes(profile.role))return "";
+  const byMonth={};
+  for(const x of connections){
+    const m=String(x.created_at||"").slice(0,7)||"—";
+    byMonth[m]=byMonth[m]||{sent:0,pending:0,accepted:0,rejected:0};
+    byMonth[m].sent++; if(byMonth[m][x.status]!=null)byMonth[m][x.status]++;
+  }
+  const months=Object.keys(byMonth).sort().reverse();
+  const indCount={}, coCount={};
+  for(const x of connections.filter(v=>v.status==="accepted")){
+    for(const cid of [x.from_company,x.to_company]){
+      const c=companies.find(v=>v.id===cid);
+      if(c&&c.industry)indCount[c.industry]=(indCount[c.industry]||0)+1;
+      coCount[cid]=(coCount[cid]||0)+1;
+    }
+  }
+  const topInd=Object.entries(indCount).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  const topCo=Object.entries(coCount).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  return `<div class="card"><h3>📊 Báo cáo kết nối cho Hội</h3>
+  <button class="btn ghost" onclick="exportConnectionReport()">Xuất CSV báo cáo tháng</button>
+  <div class="tablewrap"><table><tr><th>Tháng</th><th>Yêu cầu gửi</th><th>Chờ duyệt</th><th>Đã kết nối</th><th>Đã từ chối</th></tr>
+  ${months.map(m=>`<tr><td><b>${esc(m)}</b></td><td>${byMonth[m].sent}</td><td>${byMonth[m].pending}</td><td>${byMonth[m].accepted}</td><td>${byMonth[m].rejected}</td></tr>`).join("")||'<tr><td colspan="5">Chưa có kết nối nào.</td></tr>'}
+  </table></div>
+  <p><b>Ngành kết nối nhiều nhất:</b> ${topInd.length?topInd.map(([k,v])=>`${esc(k)} (${v})`).join(" · "):"chưa có"}</p>
+  <p><b>Doanh nghiệp kết nối nhiều nhất:</b> ${topCo.length?topCo.map(([k,v])=>`${esc(companyName(k))} (${v})`).join(" · "):"chưa có"}</p></div>`;
+}
+function exportConnectionReport(){
+  const rows=[["Thang","Yeu cau gui","Cho duyet","Da ket noi","Da tu choi"]];
+  const byMonth={};
+  for(const x of connections){const m=String(x.created_at||"").slice(0,7);
+    byMonth[m]=byMonth[m]||{sent:0,pending:0,accepted:0,rejected:0};byMonth[m].sent++;
+    if(byMonth[m][x.status]!=null)byMonth[m][x.status]++;}
+  for(const m of Object.keys(byMonth).sort())rows.push([m,byMonth[m].sent,byMonth[m].pending,byMonth[m].accepted,byMonth[m].rejected]);
+  rows.push([],["Doanh nghiep A","Doanh nghiep B","Trang thai","Ngay gui","Loi nhan"]);
+  for(const x of connections)rows.push([companyName(x.from_company),companyName(x.to_company),x.status,x.created_at,x.message||""]);
+  const csv="\ufeff"+rows.map(r=>r.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+  a.download="bao-cao-ket-noi-hoi-vien.csv";a.click();URL.revokeObjectURL(a.href);
+  audit("Xuất báo cáo kết nối CSV",connections.length+" kết nối");
+}
+
 function connectButton(c){
   const me=myCompanyId();
   if(!me||c.id===me||c.status!=="active")return "";
@@ -387,7 +486,7 @@ function connRow(x,actions){
   return `<div style="padding:10px 0;border-bottom:1px solid #edf1f7">
     <b>${esc(companyName(x.from_company))} ↔ ${esc(companyName(x.to_company))}</b> ${st}
     <br><small style="color:var(--mut)">${new Date(x.created_at).toLocaleString("vi-VN")}${x.message?" · "+esc(x.message):""}</small>
-    ${x.status==="accepted"&&c?`<br>Liên hệ: ${esc(c.representative||"—")} · ${esc(c.phone||"—")} · ${esc(c.email||"—")}`:""}
+    ${x.status==="accepted"&&c?`<br>Liên hệ: ${esc(c.representative||"—")} · ${esc(c.phone||"—")} · ${esc(c.email||"—")} ${contactButtons(c)}`:""}
     ${actions||""}</div>`;
 }
 function connectionsView(){
@@ -426,6 +525,7 @@ function connectionsView(){
   }else if(!staff){
     h+=`<div class="card"><p>Tài khoản chưa được gán doanh nghiệp nên chưa kết nối được. Liên hệ Văn phòng Hội để gán doanh nghiệp cho tài khoản.</p></div>`;
   }
+  h+=connectionReport();
   if(staff){
     h+=`<div class="card"><h3>Tất cả kết nối trong phạm vi (${connections.length})</h3>
     ${connections.length?connections.map(x=>connRow(x)).join(""):'<p class="empty">Chưa có kết nối nào.</p>'}</div>`;
@@ -450,6 +550,7 @@ dashboard(){
     <div class="kpi"><div class="n">${expPending}</div><div class="l">Phiếu chi chờ duyệt</div></div>`:""}
     <div class="kpi"><div class="n">${inbox.filter(m=>!m.is_read).length}</div><div class="l">Thư chưa đọc</div></div>
   </div>
+  ${suggestionsCard()}
   <div class="card"><h3>Doanh nghiệp mới nhất</h3>${companyList(companies.slice(-6).reverse())}</div>`;
 },
 directory(){
@@ -536,9 +637,11 @@ function openCompany(id){
       <tr><th>Năm thành lập</th><td>${esc(c.founded_year||"—")}</td></tr>
       <tr><th>Chi hội</th><td>${esc(chapterName(c.chapter_id))}</td></tr>
       <tr><th>Năm gia nhập</th><td>${esc(c.join_year||"—")}</td></tr>
+      <tr><th>Mình có để bán</th><td>${splitItems(c.offers).map(esc).join("<br>")||"—"}</td></tr>
+      <tr><th>Mình cần mua</th><td>${splitItems(c.needs_buy).map(esc).join("<br>")||"—"}</td></tr>
       <tr><th>Nhu cầu kết nối</th><td>${esc(c.needs||"—")}</td></tr>
     </table></div>
-    <p>${connectButton(c)} ${(can("members.edit")||c.id===myCompanyId())?`<button class="btn" onclick="openCompanyForm('${c.id}')">${c.id===myCompanyId()&&!can("members.edit")?"Sửa hồ sơ của tôi":"Sửa hồ sơ"}</button> `:""}
+    <p>${connectButton(c)} ${contactButtons(c)} ${(can("members.edit")||c.id===myCompanyId())?`<button class="btn" onclick="openCompanyForm('${c.id}')">${c.id===myCompanyId()&&!can("members.edit")?"Sửa hồ sơ của tôi":"Sửa hồ sơ"}</button> `:""}
     ${can("members.edit")?`<button class="btn danger" onclick="deleteCompany('${c.id}')">Xóa hội viên</button> `:""}
     <button class="btn ghost" onclick="closeModal()">Đóng</button></p>
   </div></div>`;
@@ -581,6 +684,9 @@ function openCompanyForm(id){
       <input type="file" name="video_file" accept="video/*">
       <small style="color:var(--mut)">Gói miễn phí: kho chứa 1 GB, mỗi tệp tối đa khoảng 50 MB. Video dài/nặng nên đăng YouTube rồi dán link bên dưới.</small></div>
     ${field("…hoặc dán link video YouTube/TikTok/Facebook/mp4","video_url",c.video_url)}
+    <h3>Bảng Cần – Có (để app tự gợi ý ghép nối)</h3>
+    ${[1,2,3].map(i=>field("Mình có để bán "+i,"offers"+i,splitItems(c.offers)[i-1]||"")).join("")}
+    ${[1,2,3].map(i=>field("Mình cần mua "+i,"needs_buy"+i,splitItems(c.needs_buy)[i-1]||"")).join("")}
     ${field("Nhu cầu kết nối","needs",c.needs)}
     <div class="field"><label><input type="checkbox" name="public_contact" ${c.public_contact?"checked":""} style="width:auto">
       Đồng ý công khai thông tin liên hệ</label></div>
@@ -608,6 +714,8 @@ async function saveCompany(e,id){
     company_size:f.get("company_size")||null,founded_year:num(f.get("founded_year")),
     chapter_id:f.get("chapter_id")||null,join_year:num(f.get("join_year")),status:f.get("status"),
     cover_url:coverUrl,logo_url:logoUrl,video_url:videoUrl,needs:f.get("needs")||null,
+    offers:[1,2,3].map(i=>(f.get("offers"+i)||"").trim()).filter(Boolean).join("\n")||null,
+    needs_buy:[1,2,3].map(i=>(f.get("needs_buy"+i)||"").trim()).filter(Boolean).join("\n")||null,
     public_contact:!!f.get("public_contact"),updated_at:new Date().toISOString()};
   let companyId=id;
   if(id){
@@ -932,6 +1040,10 @@ GUIDE.office.push(["Nhập danh sách Excel/CSV","Quản lý hội viên → T�
 GUIDE.accountant.push(["Sửa/hủy phiếu thu","Phiếu thu gần nhất có nút Sửa/Hủy phiếu khi gõ nhầm; mọi sửa/hủy ghi nhật ký. Hội viên bấm Tôi đã chuyển khoản thì thư báo vào hộp thư kế toán."]);
 GUIDE.chairman.push(["Sự kiện và đăng ký xin vào Hội","Doanh nghiệp ngoài tự gửi hồ sơ xin vào Hội ở màn đăng nhập, hồ sơ chờ ở Duyệt kết nạp. Sự kiện/giao thương/tin tức quản lý tại mục Sự kiện."]);
 GUIDE.admin.push(["Ảnh, logo, video doanh nghiệp","Form doanh nghiệp tải ảnh/logo/video từ máy lên kho company-media hoặc dán link; logo hiện trên thẻ và chi tiết, video phát trong chi tiết doanh nghiệp."]);
+GUIDE.member.push(["Bảng Cần–Có và Gợi ý cho bạn","Sửa hồ sơ của tôi, điền 3 mục Mình có để bán và 3 mục Mình cần mua. Trang đầu mục Gợi ý cho bạn hiện 5 doanh nghiệp khớp nhất kèm lý do, bấm Kết nối ngay. Đã kết nối thì có nút Gọi điện/Zalo trực tiếp."]);
+GUIDE.chairman.push(["Báo cáo kết nối cho Hội","Mục Kết nối doanh nghiệp có báo cáo theo tháng (gửi/chờ/đã nối), ngành và doanh nghiệp kết nối nhiều nhất, nút xuất CSV báo cáo tháng để báo cáo hiệu quả hoạt động."]);
+GUIDE.admin.push(["Báo cáo kết nối và Cần–Có","Quản trị xem gợi ý theo từng doanh nghiệp trên Bảng điều khiển, báo cáo kết nối theo tháng trong mục Kết nối doanh nghiệp, xuất CSV. Nhắc hội viên điền đủ Cần–Có để gợi ý chính xác."]);
+GUIDE.office.push(["Báo cáo kết nối","Mục Kết nối doanh nghiệp: xem số kết nối theo tháng, ngành kết nối nhiều, xuất CSV báo cáo tháng cho Hội."]);
 function guideView(){
   const order=[profile.role,...Object.keys(GUIDE).filter(r=>r!==profile.role)];
   return `<div class="card"><h3>Hướng dẫn theo vai trò của anh/chị: ${ROLES[profile.role].label}</h3>

@@ -172,3 +172,13 @@ form input:focus,form select:focus,form textarea:focus{border-color:var(--navy2)
  .bottomnav a .badge{position:absolute;top:-6px;margin-left:2px}
  .bottomnav a.on{color:var(--navy)}
 }
+
+/* Bang Can-Co + goi y (21/12/2026) */
+.canco{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}
+.canco-col{display:block;border-radius:11px;padding:8px 10px;font-size:13px;line-height:1.45}
+.canco-col b{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.04em;margin-bottom:3px}
+.canco-col i{display:block;font-style:normal}
+.canco-col.co{background:#e7f4ec;color:#14532d}.canco-col.can{background:#fdf0d5;color:#6e4a00}
+.contact-btns{display:inline-flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.btn.small{padding:7px 12px;font-size:13.5px}
+.suggest-row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid #edf1f7;flex-wrap:wrap}
